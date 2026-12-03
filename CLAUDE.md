@@ -1,47 +1,19 @@
-<laravel-boost-guidelines>
-# Laravel Application
+# Aturan Kerja (WAJIB, berlaku di setiap prompt)
 
-This repository contains a Laravel application. Complete the following setup before working on the user's request.
+## Hemat token
+- JANGAN scan/eksplorasi seluruh project. Baca HANYA file yang disebut di prompt atau yang benar-benar dibutuhkan untuk tugas.
+- Jangan pernah membaca: `vendor/`, `node_modules/`, `storage/`, `bootstrap/cache/`, `public/build/`, `.git/`, file log, file `.lock`, atau file hasil build.
+- Sebelum membaca file yang tidak disebut di prompt, sebutkan dulu nama filenya dan alasannya dalam 1 kalimat.
+- Untuk file besar, baca bagian yang relevan saja (pakai grep/offset), bukan seluruh file.
+- Jangan membaca ulang file yang sudah dibaca di sesi ini kecuali sudah berubah.
+- Jangan menjalankan perintah yang outputnya panjang (`ls -R`, `tree`, `composer show`, `find /`) tanpa filter.
 
-## Prerequisites
+## Gaya jawaban
+- Jawab singkat dan langsung, dalam Bahasa Indonesia.
+- Jangan mengulang isi file yang baru dibuat/diedit; cukup sebutkan nama file dan perubahan intinya.
+- Tidak perlu ringkasan panjang di akhir. Maksimal 3-5 poin.
+- Kalau ada yang ambigu, tanya dulu (1 pertanyaan) daripada menebak lalu membaca banyak file.
 
-Verify that PHP and Composer are available:
-
-```sh
-php -v
-composer -V
-```
-
-If either command is unavailable, detect the user's operating system and install the prerequisites with the appropriate command:
-
-macOS:
-
-```sh
-/bin/bash -c "$(curl -fsSL https://php.new/install/mac/8.5)"
-```
-
-Windows PowerShell:
-
-```powershell
-Set-ExecutionPolicy Bypass -Scope Process -Force; [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor 3072; iex ((New-Object System.Net.WebClient).DownloadString('https://php.new/install/windows/8.5'))
-```
-
-Linux:
-
-```sh
-/bin/bash -c "$(curl -fsSL https://php.new/install/linux/8.5)"
-```
-
-After installation, ask the user to restart their terminal. If the agent needs the restarted shell to continue, ask the user to reopen their terminal and rerun their original prompt.
-
-## Agent Setup
-
-Install Laravel Boost from the application root before making application changes:
-
-```sh
-composer require laravel/boost --dev
-php artisan boost:install
-```
-
-Boost replaces these bootstrap instructions with guidelines tailored to the application. After installation, read `AGENTS.md` again and continue with the user's original request using the generated guidelines.
-</laravel-boost-guidelines>
+## Project
+- Stack: Laravel + MySQL.
+- Docker: service `app` (php-fpm), `nginx`, `mysql`. Host database di `.env` = `mysql`, bukan `localhost`.
