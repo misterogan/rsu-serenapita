@@ -106,7 +106,9 @@ class Doctor extends Model
     public static function stripTitles(?string $name): string
     {
         $name = (string) $name;
-        $base = strstr($name, ',', true) ?: $name;           // gelar belakang biasanya setelah koma
+        $norm = preg_replace('/\b(dr|drg|prof|ns|apt)\.(?=\S)/i', '$1. ', $name);   // "dr.Thomas" → "dr. Thomas"
+        $norm = preg_replace('/\bM\.\s+(?=(ked|kes|si|sc|biomed)\b)/i', 'M.', $norm); // "M. ked" → "M.ked"
+        $base = strstr($norm, ',', true) ?: $norm;           // gelar belakang biasanya setelah koma
         $base = preg_replace('/\([^)]*\)/', ' ', $base);      // (K), (PD), dll
         $titles = '/^(prof|dr|drg|drs|dra|ir|hj?|apt|ns|bd|sp\..*|m\.?ked.*|m\.?kes|m\.?si|m\.?sc|m\.?biomed|mars|mph|mm|s\.?ked|s\.?kg|s\.?ft|s\.?gz|s\.?st|amd.*|ph\.?d|finasim|fiha|fics|facs)\.?$/i';
         $words = array_filter(preg_split('/\s+/', trim($base)), fn ($w) => $w !== '' && ! preg_match($titles, rtrim($w, '.,')));
