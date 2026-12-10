@@ -16,7 +16,7 @@
   <div class="gal-grid">
     @foreach($items as $g)
     <button type="button" class="gal-item {{ $g->type }}" data-gal="{{ $loop->index }}" aria-label="Buka {{ $g->type === 'video' ? 'video' : 'foto' }}: {{ $g->title }}">
-      @if($g->thumbUrl())<img src="{{ $g->thumbUrl() }}" alt="" loading="lazy">@endif
+      @if($g->thumbUrl())<img src="{{ $g->thumbUrl() }}" alt="{{ $g->title }}" loading="lazy">@endif
       @if($g->type === 'video')<span class="gal-play" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span>@endif
       <span class="gal-cap"><b>{{ $g->title }}</b>@if($g->album || $g->taken_at)<small>{{ collect([$g->album, $g->taken_at?->translatedFormat('d M Y')])->filter()->implode(' · ') }}</small>@endif</span>
     </button>

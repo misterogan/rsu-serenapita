@@ -57,6 +57,12 @@ class SitemapController extends Controller
             $pages[] = ['loc' => route('news.show', $n->slug), 'freq' => 'monthly', 'prio' => '0.6', 'mod' => $n->updated_at];
         }
 
+        $siteMod = \App\Models\Setting::max('updated_at');
+        foreach ($pages as &$p) {
+            $p['mod'] ??= $siteMod;
+        }
+        unset($p);
+
         $xml = '<?xml version="1.0" encoding="UTF-8"?>'."\n".'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'."\n";
         foreach ($pages as $p) {
             $xml .= '  <url><loc>'.e($p['loc']).'</loc>';

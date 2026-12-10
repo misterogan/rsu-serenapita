@@ -17,7 +17,7 @@
       @if($fit === 'contain')
       <div class="hero-bg fit-contain {{ $i === 0 ? 'on' : '' }}" data-bg="{{ $i }}" role="img" aria-label="{{ $s->title }}">
         <span class="hero-blur" style="background-image:url('{{ $bgUrl }}');background-position:{{ $s->image_position ?: 'center' }}"></span>
-        <img class="hero-fg" src="{{ $bgUrl }}" alt="">
+        <img class="hero-fg" src="{{ $bgUrl }}" alt="{{ $s->title }}" @if($i === 0) fetchpriority="high" @else loading="lazy" @endif>
       </div>
       @else
       <div class="hero-bg {{ $i === 0 ? 'on' : '' }}" data-bg="{{ $i }}" style="background-image:url('{{ $bgUrl }}');background-position:{{ $s->image_position ?: 'center' }}" role="img" aria-label="{{ $s->title }}"></div>
@@ -28,7 +28,7 @@
     <div class="slides">
       @foreach($slides as $i => $s)
       <div class="slide {{ $i === 0 ? 'on' : '' }}">
-        <h1>{{ $s->title }}</h1>
+        @if($i === 0)<h1>{{ $s->title }}</h1>@else<h2 class="h1">{{ $s->title }}</h2>@endif
         @if($s->text)<p>{{ $s->text }}</p>@endif
         @if($s->button && Links::enabled($s->link))<a class="btn solid" href="{{ Links::url($s->link) }}">{{ $s->button }}</a>@endif
       </div>

@@ -15,10 +15,11 @@
   $pageTitle = $isHome ? ($seo['home_title'] ?: $p['name']) : (trim($__env->yieldContent('title')) ? trim($__env->yieldContent('title')).' – '.$p['name'] : $p['name']);
   $pageDesc = $isHome ? ($seo['home_description'] ?: $p['footer']) : (trim($__env->yieldContent('description')) ?: $p['footer']);
   $altNames = array_values(array_filter(array_map('trim', preg_split('/\R/', (string) $seo['alt_names']))));
+  $canonical = rtrim(config('app.url'), '/').(request()->path() === '/' ? '/' : '/'.request()->path());
 @endphp
 <title>{{ $pageTitle }}</title>
 <meta name="description" content="{{ \Illuminate\Support\Str::limit($pageDesc, 165) }}">
-<link rel="canonical" href="{{ url()->current() }}">
+<link rel="canonical" href="{{ $canonical }}">
 @php
   $ogTitle = trim($__env->yieldContent('title')) !== '' ? $__env->yieldContent('title').' · '.$p['name'] : $p['name'].' – '.$p['short'];
   $ogDesc = $pageDesc;
@@ -30,9 +31,9 @@
 <meta property="og:locale" content="id_ID">
 <meta property="og:title" content="{{ $ogTitle }}">
 <meta property="og:description" content="{{ $ogDesc }}">
-<meta property="og:url" content="{{ url()->current() }}">
+<meta property="og:url" content="{{ $canonical }}">
 <meta property="og:image" content="{{ $ogImage }}">
-<meta property="og:image:alt" content="{{ $p['name'] }}">
+<meta property="og:image:alt" content="{{ trim($__env->yieldContent('title')) ?: $p['name'] }}">
 @unless($ogCustom)<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">@endunless
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="{{ $ogTitle }}">
@@ -65,10 +66,10 @@
   } else {
       $crumbs = [['Beranda', url('/')]];
       if ($parent = trim($__env->yieldContent('breadcrumb_parent'))) { [$pl, $pu] = array_pad(explode('|', $parent, 2), 2, null); $crumbs[] = [$pl, $pu]; }
-      $crumbs[] = [trim($__env->yieldContent('breadcrumb')) ?: (trim($__env->yieldContent('title')) ?: $p['name']), url()->current()];
+      $crumbs[] = [trim($__env->yieldContent('breadcrumb')) ?: (trim($__env->yieldContent('title')) ?: $p['name']), $canonical];
       $graph = [
         ['@type' => 'BreadcrumbList', 'itemListElement' => collect($crumbs)->values()->map(fn ($c, $k) => array_filter(['@type' => 'ListItem', 'position' => $k + 1, 'name' => $c[0], 'item' => $c[1]]))->all()],
-        ['@type' => 'Hospital', '@id' => url('/').'#rumah-sakit', 'name' => $p['name'], 'url' => url('/')],
+        $hospital,
       ];
   }
 @endphp
