@@ -99,7 +99,20 @@ class Doctor extends Model
     /** Alamat halaman dokter: /dokter/{id}-{nama}. Dicari berdasarkan id; bagian nama hanya untuk SEO. */
     public function slug(): string
     {
-        return trim($this->id.'-'.\Illuminate\Support\Str::slug($this->name), '-');
+        return trim($this->id.'-'.\Illuminate\Support\Str::slug(self::stripTitles($this->name)), '-');
+    }
+
+    /** Buang gelar (dr., drg., Prof., Sp.*, M.Ked*, M.Kes, dll) dari nama untuk slug. */
+    public static function stripTitles(?string $name): string
+    {
+        $name = (string) $name;
+        $base = strstr($name, ',', true) ?: $name;           // gelar belakang biasanya setelah koma
+        $base = preg_replace('/\([^)]*\)/', ' ', $base);      // (K), (PD), dll
+        $titles = '/^(prof|dr|drg|drs|dra|ir|hj?|apt|ns|bd|sp\..*|m\.?ked.*|m\.?kes|m\.?si|m\.?sc|m\.?biomed|mars|mph|mm|s\.?ked|s\.?kg|s\.?ft|s\.?gz|s\.?st|amd.*|ph\.?d|finasim|fiha|fics|facs)\.?$/i';
+        $words = array_filter(preg_split('/\s+/', trim($base)), fn ($w) => $w !== '' && ! preg_match($titles, rtrim($w, '.,')));
+        $clean = trim(implode(' ', $words));
+
+        return $clean !== '' ? $clean : $name;
     }
 
     /** "Dokter Spesialis Anak" dst. dari poli; fallback nama poli. */
