@@ -1,6 +1,6 @@
 @extends('layouts.site')
 @php use App\Admin\Resources; @endphp
-@section('title', 'Layanan dan fasilitas')
+@section('title', 'Layanan Rumah Sakit di '.($site['seo']['city'] ?: 'Sidikalang'))
 @section('breadcrumb', 'Layanan')
 @section('description', 'Layanan dan fasilitas '.$site['profile']['name'].': IGD 24 jam, rawat jalan, rawat inap, laboratorium, radiologi, farmasi, dan layanan BPJS di '.$site['seo']['city'].'.')
 @section('content')

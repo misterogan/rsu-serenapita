@@ -1,5 +1,5 @@
 @extends('layouts.site')
-@section('title', 'Tentang Kami')
+@section('title', 'Tentang Kami – Rumah Sakit Umum di '.($site['seo']['city'] ?: 'Sidikalang'))
 @section('breadcrumb', 'Tentang Kami')
 @section('description', $a['intro'])
 @section('content')

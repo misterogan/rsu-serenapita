@@ -1,5 +1,5 @@
 @extends('layouts.site')
-@section('title', 'Kontak dan lokasi')
+@section('title', 'Kontak & Lokasi Rumah Sakit di '.($site['seo']['city'] ?: 'Sidikalang'))
 @section('breadcrumb', 'Kontak')
 @section('description', 'Alamat, nomor telepon IGD dan pendaftaran, jam loket, dan peta lokasi '.$site['profile']['name'].', '.$site['address'].'.')
 @php $p = $site['profile']; @endphp

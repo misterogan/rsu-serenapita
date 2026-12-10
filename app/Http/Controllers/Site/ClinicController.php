@@ -19,6 +19,9 @@ class ClinicController extends Controller
     public function show(string $slug)
     {
         $poli = Poli::findBySlug($slug);
+        if (! $poli && ($old = Poli::findByOldSlug($slug))) {
+            return redirect()->route('clinics.show', $old->slug(), 301);
+        }
         abort_unless($poli, 404);
         $doctors = $poli->doctors()->public()->with('leaves')->orderBy('name')->get();
         $others = Poli::where('active', true)->where('id', '!=', $poli->id)->orderBy('sort')->orderBy('name')->get();
