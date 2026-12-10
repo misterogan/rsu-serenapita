@@ -23,7 +23,7 @@ class ClinicController extends Controller
             return redirect()->route('clinics.show', $old->slug(), 301);
         }
         abort_unless($poli, 404);
-        $doctors = $poli->doctors()->public()->with('leaves')->orderBy('name')->get();
+        $doctors = $poli->doctors()->public()->with('leaves')->orderBy('name')->get()->each->setRelation('poli', $poli);
         $others = Poli::where('active', true)->where('id', '!=', $poli->id)->orderBy('sort')->orderBy('name')->get();
 
         return view('site.clinics.show', ['poli' => $poli, 'doctors' => $doctors, 'others' => $others]);

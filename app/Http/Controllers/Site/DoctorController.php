@@ -25,11 +25,24 @@ class DoctorController extends Controller
         ]);
     }
 
+    public function show(string $slug)
+    {
+        $doctor = Doctor::public()->with(['poli', 'leaves'])->find((int) $slug);
+        abort_unless($doctor, 404);
+        if ($slug !== $doctor->slug()) {
+            return redirect()->route('doctors.show', $doctor->slug(), 301);
+        }
+        $others = Doctor::public()->where('poli_id', $doctor->poli_id)->where('id', '!=', $doctor->id)->orderBy('name')->get();
+
+        return view('site.doctor', ['d' => $doctor, 'others' => $others]);
+    }
+
     public function schedule()
     {
         $polis = Poli::where('active', true)->orderBy('sort')
             ->with(['doctors' => fn ($q) => $q->public()->with('leaves')->orderBy('name')])->get()
-            ->filter(fn ($p) => $p->doctors->isNotEmpty());
+            ->filter(fn ($p) => $p->doctors->isNotEmpty())
+            ->each(fn ($p) => $p->doctors->each->setRelation('poli', $p));
 
         return view('site.schedule', ['polis' => $polis, 'days' => collect(range(0, 6))->map(fn ($i) => today()->addDays($i))]);
     }

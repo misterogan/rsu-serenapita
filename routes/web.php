@@ -12,6 +12,7 @@ Route::get('/sitemap.xml', Site\SitemapController::class)->name('sitemap');
 Route::get('/news', [Site\NewsController::class, 'index'])->middleware('page:news')->name('news.index');
 Route::get('/news/{slug}', [Site\NewsController::class, 'show'])->name('news.show');
 Route::get('/doctors', [Site\DoctorController::class, 'index'])->middleware('page:doctors')->name('doctors');
+Route::get('/dokter/{slug}', [Site\DoctorController::class, 'show'])->middleware('page:doctors')->where('slug', '[0-9]+(-[a-z0-9-]*)?')->name('doctors.show');
 Route::get('/poliklinik', [Site\ClinicController::class, 'index'])->middleware('page:doctors')->name('clinics.index');
 Route::get('/poliklinik/{slug}', [Site\ClinicController::class, 'show'])->middleware('page:doctors')->name('clinics.show');
 Route::get('/schedule', [Site\DoctorController::class, 'schedule'])->middleware('page:schedule')->name('schedule');

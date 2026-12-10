@@ -17,4 +17,7 @@
     @endforeach
   </div>
 </div></div>
+@if($doctors->isNotEmpty())
+<script type="application/ld+json">{!! json_encode(['@context' => 'https://schema.org', '@type' => 'ItemList', 'name' => 'Dokter '.$site['profile']['name'], 'itemListElement' => $doctors->values()->map(fn ($d, $k) => ['@type' => 'ListItem', 'position' => $k + 1, 'item' => $d->physicianLd()])->all()], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}</script>
+@endif
 @endsection

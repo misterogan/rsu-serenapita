@@ -43,6 +43,9 @@ class SitemapController extends Controller
             foreach (\App\Models\Poli::where('active', true)->orderBy('sort')->get() as $pl) {
                 $pages[] = ['loc' => route('clinics.show', $pl->slug()), 'freq' => 'weekly', 'prio' => '0.8', 'mod' => $lastDoctor];
             }
+            foreach (Doctor::public()->get(['id', 'name', 'updated_at']) as $d) {
+                $pages[] = ['loc' => route('doctors.show', $d->slug()), 'freq' => 'weekly', 'prio' => '0.7', 'mod' => $d->updated_at];
+            }
         }
         if (\App\Support\Links::enabled('about')) {
             $pages[] = ['loc' => route('about'), 'freq' => 'monthly', 'prio' => '0.7', 'mod' => null];

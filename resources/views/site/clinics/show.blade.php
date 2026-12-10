@@ -41,7 +41,7 @@
     'description' => $poli->description ? \App\Support\Rich::plain($poli->description, 300) : null,
     'parentOrganization' => ['@type' => 'Hospital', 'name' => $site['profile']['name'], 'url' => url('/')],
     'address' => ['@type' => 'PostalAddress', 'streetAddress' => $site['profile']['street'], 'addressLocality' => $city, 'addressRegion' => $site['profile']['province'], 'addressCountry' => 'ID'],
-    'employee' => $doctors->map(fn ($d) => array_filter(['@type' => 'Physician', 'name' => $d->name, 'description' => ($docLabel ?? $poli->name).' di '.$site['profile']['name'], 'telephone' => $site['emergency']?->number, 'image' => $d->photo ? asset('storage/'.$d->photo) : null]))->values()->all(),
+    'employee' => $doctors->map(fn ($d) => $d->physicianLd())->values()->all(),
   ];
 @endphp
 <script type="application/ld+json">{!! json_encode(array_filter($ld, fn ($v) => $v !== null && $v !== [] && $v !== ''), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}</script>

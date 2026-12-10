@@ -96,6 +96,36 @@ class Doctor extends Model
         return collect($this->schedule ?? [])->sortBy(fn ($s) => (($s[0] + 6) % 7).$s[1])->map(fn ($s) => self::DAYS[$s[0]].' '.$s[1].'–'.$s[2])->implode(', ');
     }
 
+    /** Alamat halaman dokter: /dokter/{id}-{nama}. Dicari berdasarkan id; bagian nama hanya untuk SEO. */
+    public function slug(): string
+    {
+        return trim($this->id.'-'.\Illuminate\Support\Str::slug($this->name), '-');
+    }
+
+    /** "Dokter Spesialis Anak" dst. dari poli; fallback nama poli. */
+    public function specialtyLabel(): ?string
+    {
+        return $this->poli ? ($this->poli->doctorLabel() ?? $this->poli->name) : null;
+    }
+
+    /** JSON-LD Physician (tanpa @context), dipakai di halaman dokter, daftar dokter, jadwal, dan poli. */
+    public function physicianLd(): array
+    {
+        $map = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+        $hours = collect($this->schedule ?? [])->map(fn ($s) => [
+            '@type' => 'OpeningHoursSpecification', 'dayOfWeek' => $map[(int) $s[0]] ?? null,
+            'opens' => str_replace('.', ':', $s[1]), 'closes' => str_replace('.', ':', $s[2]),
+        ])->filter(fn ($h) => $h['dayOfWeek'])->values()->all();
+
+        return array_filter([
+            '@type' => 'Physician', 'name' => $this->name, 'url' => route('doctors.show', $this->slug()),
+            'description' => $this->specialtyLabel(),
+            'image' => $this->photo ? asset('storage/'.$this->photo) : null,
+            'hospitalAffiliation' => ['@id' => url('/').'#rumah-sakit'],
+            'openingHoursSpecification' => $hours ?: null,
+        ], fn ($v) => $v !== null && $v !== '');
+    }
+
     /** Pilihan bagian foto yang diutamakan di lingkaran avatar. */
     public const PHOTO_POSITIONS = [
         'top' => 'Atas (kepala di bagian atas foto)',
