@@ -92,7 +92,7 @@ main() {
 
   # Health check nginx lokal.
   local PORT CODE i
-  PORT="$(env_get APP_PORT)"; PORT="${PORT:-8300}"
+  PORT="$(env_get APP_PORT || true)"; PORT="${PORT:-8300}"
   for i in 1 2 3 4 5; do
     CODE="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "http://127.0.0.1:${PORT}/" || true)"
     if [[ "$CODE" == "200" ]]; then
