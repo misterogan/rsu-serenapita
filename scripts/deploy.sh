@@ -21,6 +21,19 @@ main() {
   cd "$APP_DIR"
 
   log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" >>"$LOG_FILE"; }
+  # Jalankan satu langkah: log nama step + hasil; output perintah hanya dicatat bila gagal.
+  step() {
+    local name="$1"; shift
+    local out rc=0
+    out="$("$@" 2>&1)" || rc=$?
+    if (( rc == 0 )); then
+      log "  OK   $name"
+    else
+      log "  FAIL $name (exit $rc)"
+      printf '%s\n' "$out" | tail -n 30 | sed 's/^/      /' >>"$LOG_FILE"
+    fi
+    return $rc
+  }
   env_get() { grep -E "^$1=" .env | tail -n1 | cut -d= -f2- | sed -e 's/^["'\'']//' -e 's/["'\'']$//'; }
 
   # Potong log bila > 5MB (simpan 2000 baris terakhir).
@@ -44,7 +57,7 @@ main() {
   local NEW_MIGRATIONS
   NEW_MIGRATIONS="$(git diff --name-only --diff-filter=A "$OLD" "$NEW" -- database/migrations || true)"
 
-  if ! git pull --quiet --ff-only origin "$BRANCH" >>"$LOG_FILE" 2>&1; then
+  if ! step "git pull" git pull --quiet --ff-only origin "$BRANCH"; then
     log "DEPLOY FAILED ${NEW:0:7}: git pull --ff-only gagal"
     exit 1
   fi
@@ -68,17 +81,14 @@ main() {
     ls -1t "$BACKUP_DIR"/db-*.sql.gz 2>/dev/null | tail -n +8 | xargs -r rm -f
   fi
 
-  {
-    docker compose up -d --build --remove-orphans
-    docker compose exec -T app php artisan migrate --force
-    docker compose exec -T app php artisan optimize:clear
-    docker compose exec -T app php artisan config:cache
-    docker compose exec -T app php artisan route:cache
-    docker compose exec -T app php artisan view:cache
-  } >>"$LOG_FILE" 2>&1 || {
-    log "DEPLOY FAILED ${NEW:0:7}: build/artisan error"
-    exit 1
-  }
+  fail() { log "DEPLOY FAILED ${NEW:0:7}: $1"; exit 1; }
+  step "docker compose build" docker compose build --progress=quiet || fail "build"
+  step "docker compose up -d" docker compose up -d --remove-orphans || fail "up"
+  local ART
+  for ART in "migrate --force" optimize:clear config:cache route:cache view:cache; do
+    # shellcheck disable=SC2086
+    step "artisan $ART" docker compose exec -T app php artisan $ART || fail "artisan $ART"
+  done
 
   # Health check nginx lokal.
   local PORT CODE i
