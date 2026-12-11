@@ -165,6 +165,10 @@ Route::prefix('admin')->name('admin.')->group(function () {
             Route::post('/roles', [Admin\RoleController::class, 'store'])->name('roles.store');
             Route::delete('/roles/{role}', [Admin\RoleController::class, 'destroy'])->name('roles.destroy');
         });
+        Route::middleware('module:password-reset')->prefix('password-reset')->name('password-reset')->controller(Admin\PasswordResetController::class)->group(function () {
+            Route::get('/', 'index');
+            Route::post('/{user}', 'update')->middleware('throttle:20,1')->name('.update');
+        });
         Route::get('/logs', Admin\LogController::class)->middleware('module:logs')->name('logs');
         Route::get('/applications/{application}/file/{type}', Admin\ApplicationFileController::class)->where('type', 'cv|doc')->middleware('module:applications')->name('applications.file');
         Route::post('/appointments/{appointment}/resend', [Admin\AppointmentController::class, 'resend'])->middleware('module:appointments')->name('appointments.resend');

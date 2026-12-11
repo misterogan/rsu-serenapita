@@ -16,6 +16,11 @@ class Role extends Model
     /** Hak mengubah modul Closing akuntansi (pemetaan akun, jurnal penyesuaian, kunci). Melihat cukup MG_FINANCE. */
     public const MG_CLOSING = 'management:closing';
 
+    /** Peran khusus: satu-satunya kemampuannya mereset kata sandi pengguna lain. Dibuat hanya lewat artisan. */
+    public const SUPER_ADMIN = 'super_admin';
+    public const RESET_PASSWORD = 'users:reset-password';
+    public const RESET_MODULE = 'password-reset';
+
     protected $fillable = ['name', 'permissions'];
     protected $casts = ['permissions' => 'array'];
 
@@ -26,6 +31,12 @@ class Role extends Model
 
     public function allows(string $module): bool
     {
+        if ($this->isSuperAdmin()) {
+            return $module === self::RESET_MODULE;
+        }
+        if ($module === self::RESET_MODULE) {
+            return false;
+        }
         if ($module === 'management') {
             return $this->isExecutive();
         }
@@ -40,6 +51,17 @@ class Role extends Model
     public function isExecutive(): bool
     {
         return (bool) array_intersect([self::MG_OPS, self::MG_FINANCE, self::MG_CLOSING], $this->permissions ?? []);
+    }
+
+    public function isSuperAdmin(): bool
+    {
+        return in_array(self::RESET_PASSWORD, $this->permissions ?? [], true);
+    }
+
+    /** Peran yang tidak boleh terlihat/diubah dari menu Pengguna dan Hak akses. */
+    public function isHidden(): bool
+    {
+        return $this->isExecutive() || $this->isSuperAdmin();
     }
 
     /** Bagian dasbor yang boleh dilihat: "ops" (operasional) atau "finance" (keuangan). */
@@ -57,5 +79,11 @@ class Role extends Model
     public static function executiveIds(): array
     {
         return static::all()->filter->isExecutive()->pluck('id')->all();
+    }
+
+    /** @return int[] */
+    public static function hiddenIds(): array
+    {
+        return static::all()->filter->isHidden()->pluck('id')->all();
     }
 }

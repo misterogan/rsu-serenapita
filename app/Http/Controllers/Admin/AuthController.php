@@ -50,6 +50,9 @@ class AuthController extends Controller
         if ($request->user()->isExecutive()) {
             return redirect()->route('admin.management');
         }
+        if ($request->user()->isSuperAdmin()) {
+            return redirect()->route('admin.password-reset');
+        }
         foreach (array_keys(Modules::all()) as $key) {
             if ($request->user()->canModule($key)) {
                 return redirect()->to(url('admin/'.$key));

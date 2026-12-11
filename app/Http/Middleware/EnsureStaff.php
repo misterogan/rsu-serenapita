@@ -26,6 +26,11 @@ class EnsureStaff
             return redirect()->route('admin.password')->with('err', 'Silakan ganti kata sandi Anda sebelum melanjutkan.');
         }
 
+        // super_admin: tolak semua rute backoffice selain reset kata sandi pengguna (deny by default)
+        if ($user->isSuperAdmin() && ! $request->routeIs('admin.home', 'admin.logout', 'admin.password', 'admin.password.save', 'admin.password-reset', 'admin.password-reset.*')) {
+            abort(403, 'Peran Anda hanya dapat mereset kata sandi pengguna.');
+        }
+
         return $next($request);
     }
 }

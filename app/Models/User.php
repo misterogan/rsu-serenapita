@@ -52,6 +52,11 @@ class User extends Authenticatable
         return (bool) $this->role?->isExecutive();
     }
 
+    public function isSuperAdmin(): bool
+    {
+        return (bool) $this->role?->isSuperAdmin();
+    }
+
     public function initials(): string
     {
         return collect(explode(' ', $this->name))->filter()->take(2)->map(fn ($w) => mb_substr($w, 0, 1))->implode('');

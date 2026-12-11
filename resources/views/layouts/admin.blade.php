@@ -38,6 +38,10 @@
         <a href="{{ route('admin.closing.guide') }}" data-label="Panduan akunting" class="{{ $current === 'closing-guide' ? 'active' : '' }}" @if($current === 'closing-guide') aria-current="page" @endif><svg class="i" viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5M9 7h6M9 11h6"/></svg>Panduan akunting</a>
         @endif
       @endif
+      @if($me->isSuperAdmin())
+        <div class="grp">Keamanan</div>
+        <a href="{{ route('admin.password-reset') }}" data-label="Reset Password User" class="{{ $current === 'password-reset' ? 'active' : '' }}" @if($current === 'password-reset') aria-current="page" @endif><svg class="i" viewBox="0 0 24 24"><path d="M15 7a4 4 0 1 1-3.9 4.9L4 19v2h3v-2h2v-2h2l1.1-1.1A4 4 0 0 1 15 7zM16 9.5h.01"/></svg>Reset Password User</a>
+      @endif
       @foreach($modules as $group => $items)
         @php $visible = collect($items)->filter(fn ($n, $k) => $me->canModule($k)); @endphp
         @if($visible->isNotEmpty())
@@ -51,7 +55,7 @@
         @endforeach
         @endif
       @endforeach
-      @unless($me->isExecutive())
+      @unless($me->isExecutive() || $me->isSuperAdmin())
       <div class="grp">Bantuan</div>
       <a href="{{ route('admin.help') }}" data-label="Panduan" class="{{ $current === 'help' ? 'active' : '' }}"><svg class="i" viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5M9 7h6M9 11h6"/></svg>Panduan</a>
       @endunless
@@ -68,7 +72,7 @@
       <button class="burger" id="burger" aria-label="Buka menu"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
       <div class="top-acts">
         @php $helpAnchor = ['applications' => 'jobs', 'leaves' => 'schedule', 'faqs' => 'guides', 'stock-report' => 'stock', 'medicines' => 'stock', 'bmhp' => 'stock', 'help' => ''][$current] ?? $current; @endphp
-        @if($current !== 'help' && !$me->isExecutive())<a class="btn sm" id="helpBtn" href="{{ route('admin.help') }}{{ $helpAnchor ? '#'.$helpAnchor : '' }}" title="Panduan untuk halaman ini"><svg class="i" viewBox="0 0 24 24"><path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4.5M12 17.5h.01"/></svg>Panduan</a>@endif
+        @if($current !== 'help' && !$me->isExecutive() && !$me->isSuperAdmin())<a class="btn sm" id="helpBtn" href="{{ route('admin.help') }}{{ $helpAnchor ? '#'.$helpAnchor : '' }}" title="Panduan untuk halaman ini"><svg class="i" viewBox="0 0 24 24"><path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4.5M12 17.5h.01"/></svg>Panduan</a>@endif
         <a class="btn sm" href="{{ route('home') }}" target="_blank" rel="noopener"><svg class="i" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/></svg>Lihat situs</a>
       </div>
     </header>
