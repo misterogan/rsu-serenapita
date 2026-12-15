@@ -103,7 +103,8 @@ class PelayananDashboardTest extends TestCase
         $r = $this->report();
         $this->assertSame('2026-12-01', $r->from->toDateString());
         $this->assertSame('2026-12-31', $r->to->toDateString());
-        $this->assertSame('2026-10-31', $r->prevFrom->toDateString());
+        $this->assertSame('2026-11-01', $r->prevFrom->toDateString());   // month-to-date: 1–15 Nov
+        $this->assertSame('2026-11-15', $r->prevTo->toDateString());
 
         $k = $r->kpis($r->from, $r->to);
         $this->assertSame(3, $k['kunjungan']);   // 1, 3, 4 (batal, Umum, November tidak dihitung)
@@ -125,7 +126,9 @@ class PelayananDashboardTest extends TestCase
         $this->assertNull($c['2026-12-16']);      // setelah hari ini
         $this->assertSame(12.7, $k['bor']);       // 19 hari rawat / (10 TT x 15 hari)
 
-        $prev = $r->kpis($r->prevFrom, $r->prevTo);
+        $this->assertSame(0, $r->kpis($r->prevFrom, $r->prevTo)['kunjungan']); // 5 (28 Nov) dan 7 (20 Nov) di luar 1–15 Nov
+        $nov = $this->report(['periode' => 'bulanlalu']);
+        $prev = $nov->kpis($nov->from, $nov->to);
         $this->assertSame(2, $prev['kunjungan']); // 5 dan 7
         $this->assertSame(1, $prev['masuk']);
         $this->assertNull($this->report(['ruangan' => 21])->kpis($r->from, $r->to)['bor']);
@@ -159,7 +162,7 @@ class PelayananDashboardTest extends TestCase
             $connections[] = $q->connectionName;
         });
 
-        $this->actingAs($this->bpjs)->get(route('admin.bpjs.pelayanan'))->assertOk()->assertSee('Data per 15 Des 2026 09:55')->assertDontSee('Data belum diperbarui');
+        $this->actingAs($this->bpjs)->get(route('admin.bpjs.pelayanan'))->assertOk()->assertSee('Data per 09:55 · diperbarui tiap 15 menit')->assertDontSee('belum diperbarui lebih dari');
         $tab = fn (string $t, array $q = []) => $this->actingAs($this->bpjs)->get(route('admin.bpjs.pelayanan.tab', [$t] + $q))->assertOk();
         $tab('ringkasan')->assertSee('Masuk rawat inap')->assertSee('12,7%');
         $tab('pulang')->assertSee('A09')->assertSee('Mawar')->assertSee('Rp 5.000.000');
@@ -193,7 +196,45 @@ class PelayananDashboardTest extends TestCase
         $f = PelayananReport::freshness();
         $this->assertSame('2026-12-15 09:00:00', $f['syncedAt']->toDateTimeString());
         $this->assertTrue($f['stale']);
-        $this->actingAs($this->bpjs)->get(route('admin.bpjs.pelayanan'))->assertOk()->assertSee('Data belum diperbarui lebih dari 30 menit');
+        $this->actingAs($this->bpjs)->get(route('admin.bpjs.pelayanan'))->assertOk()->assertSee('Data per 09:00 · belum diperbarui lebih dari 30 menit')->assertSee('pl-fresh warn', false);
+    }
+
+    public function test_comparison_hidden_when_previous_period_before_data_since(): void
+    {
+        $this->seedVisits();
+        $this->assertSame('2026-11-01', PelayananReport::DATA_SINCE);
+        $rentang = fn (string $a, string $b) => ['periode' => 'rentang', 'dari' => $a, 'sampai' => $b];
+        $prev = fn (PelayananReport $r) => $r->prevFrom->toDateString().'..'.$r->prevTo->toDateString();
+
+        // Bulan ini (1–15 Des): pembanding 1–15 Nov, sudah dalam data.
+        $this->assertTrue($this->report()->hasComparison());
+        // Bulan lalu (Nov): pembanding Oktober penuh, sebelum go-live.
+        $nov = $this->report(['periode' => 'bulanlalu']);
+        $this->assertSame('2026-10-01..2026-10-31', $prev($nov));
+        $this->assertFalse($nov->hasComparison());
+        $this->assertFalse($this->report($rentang('2026-11-01', '2026-11-01'))->hasComparison()); // pembanding 31 Okt
+        $this->assertTrue($this->report($rentang('2026-11-02', '2026-11-02'))->hasComparison());  // pembanding tepat 1 Nov
+        $this->assertFalse($this->report($rentang('2026-11-01', '2026-11-20'))->hasComparison()); // sebagian sebelum 1 Nov
+        $this->assertSame('2026-12-02..2026-12-08', $prev($this->report(['periode' => '7hari'])));
+        $this->assertSame('2026-12-14..2026-12-14', $prev($this->report(['periode' => 'hari'])));
+
+        // Month-to-date dipotong di akhir bulan pembanding: 31 Mar vs 1–28 Feb; bulan lalu Maret vs Februari penuh.
+        $mar = fn (array $q) => PelayananReport::fromRequest(Request::create('/', 'GET', $q), Carbon::parse('2027-03-31'));
+        $this->assertSame('2027-02-01..2027-02-28', $prev($mar([])));
+        $this->assertSame('2027-01-01..2027-01-31', $prev($mar(['periode' => 'bulanlalu'])));
+
+        $page = fn (array $q = []) => $this->actingAs($this->bpjs)->get(route('admin.bpjs.pelayanan', $q))->assertOk();
+        $tab = fn (array $q = []) => $this->actingAs($this->bpjs)->get(route('admin.bpjs.pelayanan.tab', ['ringkasan'] + $q))->assertOk();
+
+        $page()->assertSee('Periode 1–15 Des 2026 · dibanding 1–15 Nov 2026')->assertDontSee('pembanding belum tersedia');
+        $q = ['periode' => 'bulanlalu'];
+        $page($q)->assertSee('Periode 1–30 Nov 2026 · pembanding belum tersedia (data SIMRS mulai 1 Nov 2026)')->assertDontSee('dibanding');
+        $tab($q)->assertSee('pembanding belum tersedia')->assertDontSee('vs periode sebelumnya')->assertDontSee('▲')->assertDontSee('▼');
+
+        $q = $rentang('2026-12-05', '2026-12-08');
+        $page($q)->assertSee('Periode 5–8 Des 2026 · dibanding 1–4 Des 2026')->assertDontSee('pembanding belum tersedia');
+        $tab($q)->assertSee('vs periode sebelumnya')->assertDontSee('pembanding belum tersedia');
+        $this->assertSame('28 Okt – 3 Nov 2026', PelayananReport::rangeLabel(Carbon::parse('2026-10-28'), Carbon::parse('2026-11-03')));
     }
 
     // ---------------------------------------------------------------- sync

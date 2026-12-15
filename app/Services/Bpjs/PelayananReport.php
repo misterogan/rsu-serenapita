@@ -27,6 +27,10 @@ class PelayananReport
     public const BUCKETS = ['< 2 jt' => [0, 2e6], '2–5 jt' => [2e6, 5e6], '5–10 jt' => [5e6, 10e6], '10–20 jt' => [10e6, 20e6], '> 20 jt' => [20e6, null]];
     public const STALE_MINUTES = 30;
     public const LONG_STAY_DAYS = 30;
+    /** Jadwal simrs:sync-kunjungan (routes/console.php), untuk teks status data. */
+    public const SYNC_EVERY_MINUTES = 15;
+    /** Data SIMRS di tabel lokal baru tersedia sejak tanggal ini; pembanding sebelum itu tidak dihitung naik/turun. */
+    public const DATA_SINCE = '2026-11-01';
 
     public Carbon $from;
     public Carbon $to;
@@ -40,9 +44,36 @@ class PelayananReport
         $this->today = ($today ?? Carbon::today())->copy()->startOfDay();
         $this->from = $from->copy()->startOfDay();
         $this->to = $to->copy()->startOfDay();
+        [$this->prevFrom, $this->prevTo] = $this->previousPeriod();
+    }
+
+    /**
+     * Bulan ini: month-to-date vs tanggal yang sama bulan lalu (1–15 Des vs 1–15 Nov).
+     * Bulan lalu: bulan penuh sebelumnya. Lainnya: periode sebelumnya yang sama panjang.
+     */
+    protected function previousPeriod(): array
+    {
+        $periode = $this->f['periode'] ?? null;
+        if ($periode === 'bulan' || $periode === 'bulanlalu') {
+            $from = $this->from->copy()->subMonthNoOverflow()->startOfMonth();
+            $end = $from->copy()->endOfMonth()->startOfDay();
+            if ($periode === 'bulanlalu') {
+                return [$from, $end];
+            }
+            $to = $from->copy()->addDays($this->periodEnd()->day - 1);
+
+            return [$from, $to->gt($end) ? $end : $to];
+        }
         $len = (int) $this->from->diffInDays($this->to) + 1;
-        $this->prevTo = $this->from->copy()->subDay();
-        $this->prevFrom = $this->prevTo->copy()->subDays($len - 1);
+        $prevTo = $this->from->copy()->subDay();
+
+        return [$prevTo->copy()->subDays($len - 1), $prevTo];
+    }
+
+    /** Akhir periode yang sudah berjalan: untuk "Bulan ini" dipotong di hari ini. */
+    public function periodEnd(): Carbon
+    {
+        return ($this->f['periode'] ?? null) === 'bulan' && $this->today->lt($this->to) ? $this->today->copy() : $this->to->copy();
     }
 
     public static function fromRequest(Request $r, ?Carbon $today = null): self
@@ -84,6 +115,25 @@ class PelayananReport
         }
 
         return [$from, $to];
+    }
+
+    /** Pembanding hanya sah bila seluruh periode sebelumnya jatuh pada/sesudah DATA_SINCE. */
+    public function hasComparison(): bool
+    {
+        return $this->prevFrom->gte(Carbon::parse(self::DATA_SINCE)->startOfDay());
+    }
+
+    /** Label rentang ringkas: "2–30 Nov 2026", "28 Okt – 3 Nov 2026", "15 Des 2026". */
+    public static function rangeLabel(Carbon $a, Carbon $b): string
+    {
+        if ($a->isSameDay($b)) {
+            return $a->translatedFormat('j M Y');
+        }
+        if ($a->isSameMonth($b)) {
+            return $a->format('j').'–'.$b->translatedFormat('j M Y');
+        }
+
+        return $a->translatedFormat($a->isSameYear($b) ? 'j M' : 'j M Y').' – '.$b->translatedFormat('j M Y');
     }
 
     /** Query string filter, untuk tautan tab/CSV. */
@@ -460,7 +510,21 @@ class PelayananReport
             'ruangan' => $pairs([['ruangan_ranap_id', 'ruangan_ranap_nama'], ['ruangan_daftar_id', 'ruangan_daftar_nama']]),
             'kelas' => $pairs([['kelas_ranap_id', 'kelas_ranap_nama']]),
             'dpjp' => $pairs([['dpjp_id', 'dpjp_nama'], ['dokter_id', 'dokter_nama']]),
+            'ruanganInstalasi' => self::ruanganInstalasi(),
         ];
+    }
+
+    /** ruangan_id => [instalasi_id, ...], sesuai cara filter ruangan + instalasi digabung di visits(). */
+    public static function ruanganInstalasi(): array
+    {
+        $map = [];
+        foreach (['ruangan_ranap_id', 'ruangan_daftar_id'] as $col) {
+            foreach (DB::table('simrs_kunjungan')->whereNotNull($col)->whereNotNull('instalasi_id')->select($col.' AS r', 'instalasi_id AS i')->distinct()->get() as $row) {
+                $map[(int) $row->r][(int) $row->i] = (int) $row->i;
+            }
+        }
+
+        return array_map('array_values', $map);
     }
 
     /** Persentil dengan interpolasi linier. $sorted harus terurut naik. */

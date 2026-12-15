@@ -1,17 +1,17 @@
 @use('App\Support\Fmt', 'F')
 <div class="mg-kpis">
-  @include('admin.bpjs._kpi', ['label' => 'Kunjungan', 'value' => F::n($kpi['kunjungan']), 'cur' => $kpi['kunjungan'], 'prev' => $prev['kunjungan']])
-  @include('admin.bpjs._kpi', ['label' => 'Masuk rawat inap', 'value' => F::n($kpi['masuk']), 'cur' => $kpi['masuk'], 'prev' => $prev['masuk']])
-  @include('admin.bpjs._kpi', ['label' => 'Pulang rawat inap', 'value' => F::n($kpi['pulang']), 'cur' => $kpi['pulang'], 'prev' => $prev['pulang']])
-  @include('admin.bpjs._kpi', ['label' => 'Sedang dirawat', 'value' => F::n($kpi['dirawat']), 'note' => 'saat ini, tanpa filter periode'])
-  @include('admin.bpjs._kpi', ['label' => 'Rata-rata lama rawat', 'value' => $kpi['alos'] !== null ? F::n($kpi['alos'], 1).' hari' : '—', 'cur' => $kpi['alos'], 'prev' => $prev['alos']])
-  @include('admin.bpjs._kpi', ['label' => 'Total tagihan pasien pulang', 'value' => F::rps($kpi['tagihan']), 'cur' => $kpi['tagihan'], 'prev' => $prev['tagihan']])
-  @include('admin.bpjs._kpi', ['label' => 'Rata-rata tagihan per pasien pulang', 'value' => $kpi['rata'] !== null ? F::rps($kpi['rata']) : '—', 'cur' => $kpi['rata'], 'prev' => $prev['rata']])
-  @include('admin.bpjs._kpi', ['label' => 'Meninggal', 'value' => F::n($kpi['meninggal']), 'cur' => $kpi['meninggal'], 'prev' => $prev['meninggal']])
+  @include('admin.bpjs._kpi', ['label' => 'Kunjungan', 'icon' => 'users', 'value' => F::n($kpi['kunjungan']), 'compare' => true, 'cur' => $kpi['kunjungan'], 'base' => $prev['kunjungan']])
+  @include('admin.bpjs._kpi', ['label' => 'Masuk rawat inap', 'icon' => 'in', 'value' => F::n($kpi['masuk']), 'compare' => true, 'cur' => $kpi['masuk'], 'base' => $prev['masuk']])
+  @include('admin.bpjs._kpi', ['label' => 'Pulang rawat inap', 'icon' => 'out', 'value' => F::n($kpi['pulang']), 'compare' => true, 'cur' => $kpi['pulang'], 'base' => $prev['pulang']])
+  @include('admin.bpjs._kpi', ['label' => 'Sedang dirawat', 'icon' => 'bed', 'value' => F::n($kpi['dirawat']), 'note' => 'saat ini, tanpa filter periode'])
+  @include('admin.bpjs._kpi', ['label' => 'Rata-rata lama rawat', 'icon' => 'clock', 'value' => $kpi['alos'] !== null ? F::n($kpi['alos'], 1).' hari' : '—', 'compare' => true, 'cur' => $kpi['alos'], 'base' => $prev['alos'], 'upGood' => false])
+  @include('admin.bpjs._kpi', ['label' => 'Total tagihan pasien pulang', 'icon' => 'money', 'value' => F::rps($kpi['tagihan']), 'compare' => true, 'cur' => $kpi['tagihan'], 'base' => $prev['tagihan'], 'upGood' => false])
+  @include('admin.bpjs._kpi', ['label' => 'Rata-rata tagihan per pasien pulang', 'icon' => 'money', 'value' => $kpi['rata'] !== null ? F::rps($kpi['rata']) : '—', 'compare' => true, 'cur' => $kpi['rata'], 'base' => $prev['rata'], 'upGood' => false])
+  @include('admin.bpjs._kpi', ['label' => 'Meninggal', 'icon' => 'heart', 'value' => F::n($kpi['meninggal']), 'compare' => true, 'cur' => $kpi['meninggal'], 'base' => $prev['meninggal'], 'upGood' => false])
   @if($kpi['bor'] !== null)
-    @include('admin.bpjs._kpi', ['label' => 'BOR periode', 'value' => F::n($kpi['bor'], 1).'%', 'cur' => $kpi['bor'], 'prev' => $prev['bor']])
+    @include('admin.bpjs._kpi', ['label' => 'BOR periode', 'icon' => 'pct', 'value' => F::n($kpi['bor'], 1).'%', 'compare' => true, 'cur' => $kpi['bor'], 'base' => $prev['bor']])
   @else
-    @include('admin.bpjs._kpi', ['label' => 'BOR periode', 'value' => '—', 'note' => $beds ? 'hanya tanpa filter ruangan/kelas' : 'jumlah tempat tidur belum tersinkron'])
+    @include('admin.bpjs._kpi', ['label' => 'BOR periode', 'icon' => 'pct', 'value' => '—', 'note' => $beds ? 'hanya tanpa filter ruangan/kelas' : 'jumlah tempat tidur belum tersinkron'])
   @endif
 </div>
 
