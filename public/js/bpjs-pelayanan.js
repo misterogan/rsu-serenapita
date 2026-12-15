@@ -133,9 +133,25 @@
     }
 
     window.addEventListener("pageshow", function () { form.querySelectorAll("[name]").forEach(function (el) { el.disabled = false; }); });
-    if (toggle) toggle.addEventListener("click", function () {
-      var open = form.classList.toggle("open");
-      toggle.setAttribute("aria-expanded", open);
-    });
+    if (toggle) {
+      var head = form.querySelector("[data-fhead]");
+      var lbl = form.querySelector("[data-ftoggle-l]");
+      var setOpen = function (open) {
+        form.classList.remove("noanim");
+        form.classList.toggle("collapsed", !open);
+        var t = open ? "Sembunyikan filter" : "Tampilkan filter";
+        toggle.setAttribute("aria-expanded", open ? "true" : "false");
+        toggle.setAttribute("aria-label", t);
+        lbl.textContent = t;
+        try { localStorage.setItem(form.dataset.fkey, open ? "1" : "0"); } catch (e) {}
+      };
+      toggle.addEventListener("click", function (e) {
+        e.stopPropagation();
+        setOpen(form.classList.contains("collapsed"));
+      });
+      head.addEventListener("click", function () {
+        if (form.classList.contains("collapsed")) setOpen(true);
+      });
+    }
   }
 })();
