@@ -87,6 +87,12 @@ Route::prefix('admin')->name('admin.')->group(function () {
             });
         });
         Route::get('/dashboard', Admin\DashboardController::class)->middleware('module:dashboard')->name('dashboard');
+        Route::middleware('module:bpjs')->prefix('bpjs')->name('bpjs.')->group(function () {
+            Route::get('/', [Admin\BpjsDashboardController::class, 'index'])->name('index');
+            Route::get('/pasien/{pendaftaran}', [Admin\BpjsDashboardController::class, 'show'])->whereNumber('pendaftaran')->name('show');
+            Route::get('/tier', [Admin\BpjsTierController::class, 'edit'])->name('tier');
+            Route::put('/tier', [Admin\BpjsTierController::class, 'update'])->name('tier.update');
+        });
 
         Route::middleware('module:livechat')->prefix('livechat')->name('livechat.')->group(function () {
             Route::get('/', [Admin\LiveChatController::class, 'index'])->name('index');

@@ -6,7 +6,7 @@ namespace App\Admin;
 class Modules
 {
     public const GROUPS = [
-        'Utama' => ['dashboard' => 'Dasbor', 'livechat' => 'Live chat', 'feedback' => 'Pengaduan & saran'],
+        'Utama' => ['dashboard' => 'Dasbor', 'livechat' => 'Live chat', 'feedback' => 'Pengaduan & saran', 'bpjs' => 'Dasbor BPJS'],
         'Konten situs' => ['news' => 'Berita', 'categories' => 'Kategori berita', 'slides' => 'Slider beranda', 'info' => 'Kotak info & jam', 'services' => 'Layanan & fasilitas'],
         'Pelayanan medis' => ['doctors' => 'Profil dokter', 'clinics' => 'Poliklinik', 'schedule' => 'Jadwal dokter', 'leaves' => 'Cuti dokter'],
         'Pendaftaran' => ['appointments' => 'Janji temu', 'appointment-form' => 'Formulir janji temu'],
@@ -54,6 +54,7 @@ class Modules
         'bmhp' => 'M4 8l8-4 8 4-8 4zM4 8v8l8 4 8-4V8M12 12v8',
         'patients' => 'M9 7a3 3 0 1 0 6 0 3 3 0 0 0-6 0M4 21v-1a5 5 0 0 1 5-5h2M16 14v6M13 17h6',
         'stock-compare' => 'M7 4v13M3 13l4 4 4-4M17 20V7M13 11l4-4 4 4',
+        'bpjs' => 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM8 13l2.5-2.5 2 2L16 9',
     ];
 
     public static function all(): array

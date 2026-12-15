@@ -24,9 +24,9 @@ RUN npm run build
 FROM php:8.3-fpm AS app
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        libpng-dev libjpeg62-turbo-dev libfreetype6-dev libzip-dev libonig-dev unzip \
+        libpng-dev libjpeg62-turbo-dev libfreetype6-dev libzip-dev libonig-dev libpq-dev unzip \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \
-    && docker-php-ext-install -j"$(nproc)" pdo_mysql mbstring zip gd bcmath opcache \
+    && docker-php-ext-install -j"$(nproc)" pdo_mysql pdo_pgsql mbstring zip gd bcmath opcache \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 
 RUN { \

@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./vendor/**)",
+      "Read(./node_modules/**)",
+      "Read(./storage/**)",
+      "Read(./bootstrap/cache/**)",
+      "Read(./public/build/**)",
+      "Read(./.git/**)",
+      "Read(./composer.lock)",
+      "Read(./package-lock.json)",
+      "Read(./.env)"
+    ]
+  }
+}
