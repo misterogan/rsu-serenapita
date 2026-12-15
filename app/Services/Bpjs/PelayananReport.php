@@ -1,0 +1,496 @@
+<?php
+
+namespace App\Services\Bpjs;
+
+use App\Console\Commands\SimrsSyncKunjunganCommand;
+use App\Models\Setting;
+use App\Models\SyncLog;
+use App\Models\SimrsKunjungan as K;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Agregasi Dasbor Pelayanan & Biaya. Hanya membaca tabel lokal simrs_kunjungan dan simrs_item_harian,
+ * tidak pernah query ke SIMRS. Hitungan dilakukan di SQL (GROUP BY); persentil dan sensus di PHP agar sama di MySQL/SQLite.
+ */
+class PelayananReport
+{
+    public const PERIODS = ['hari' => 'Hari ini', '7hari' => '7 hari', 'bulan' => 'Bulan ini', 'bulanlalu' => 'Bulan lalu', 'rentang' => 'Rentang tanggal'];
+    public const PENJAMIN = ['bpjs' => 'BPJS', 'umum' => 'Umum', 'semua' => 'Semua'];
+    public const STATUS_COLORS = ['hijau' => '#16a34a', 'kuning' => '#eab308', 'merah' => '#dc2626', 'abu' => '#9ca3af'];
+    public const STATUS_LABELS = ['hijau' => 'Hijau', 'kuning' => 'Kuning', 'merah' => 'Merah', 'abu' => 'Abu-abu'];
+    public const INSTALASI_COLORS = [1 => '#2563eb', 2 => '#f97316', 3 => '#7c3aed', 4 => '#0891b2', 5 => '#db2777'];
+    public const OTHER_COLOR = '#64748b';
+    public const BUCKETS = ['< 2 jt' => [0, 2e6], '2–5 jt' => [2e6, 5e6], '5–10 jt' => [5e6, 10e6], '10–20 jt' => [10e6, 20e6], '> 20 jt' => [20e6, null]];
+    public const STALE_MINUTES = 30;
+    public const LONG_STAY_DAYS = 30;
+
+    public Carbon $from;
+    public Carbon $to;
+    public Carbon $prevFrom;
+    public Carbon $prevTo;
+    public Carbon $today;
+
+    /** @param array{periode:string, penjamin:string, instalasi:?int, ruangan:?int, kelas:?int, dpjp:?int} $f */
+    public function __construct(public array $f, Carbon $from, Carbon $to, ?Carbon $today = null)
+    {
+        $this->today = ($today ?? Carbon::today())->copy()->startOfDay();
+        $this->from = $from->copy()->startOfDay();
+        $this->to = $to->copy()->startOfDay();
+        $len = (int) $this->from->diffInDays($this->to) + 1;
+        $this->prevTo = $this->from->copy()->subDay();
+        $this->prevFrom = $this->prevTo->copy()->subDays($len - 1);
+    }
+
+    public static function fromRequest(Request $r, ?Carbon $today = null): self
+    {
+        $today = ($today ?? Carbon::today())->copy()->startOfDay();
+        $periode = array_key_exists((string) $r->query('periode'), self::PERIODS) ? (string) $r->query('periode') : 'bulan';
+        [$from, $to] = match ($periode) {
+            'hari' => [$today, $today],
+            '7hari' => [$today->copy()->subDays(6), $today],
+            'bulanlalu' => [$today->copy()->subMonthNoOverflow()->startOfMonth(), $today->copy()->subMonthNoOverflow()->endOfMonth()],
+            'rentang' => self::range($r, $today),
+            default => [$today->copy()->startOfMonth(), $today->copy()->endOfMonth()],
+        };
+        $id = fn ($k) => ctype_digit((string) $r->query($k)) ? (int) $r->query($k) : null;
+
+        return new self([
+            'periode' => $periode,
+            'penjamin' => array_key_exists((string) $r->query('penjamin'), self::PENJAMIN) ? (string) $r->query('penjamin') : 'bpjs',
+            'instalasi' => $id('instalasi'), 'ruangan' => $id('ruangan'), 'kelas' => $id('kelas'), 'dpjp' => $id('dpjp'),
+        ], $from, $to, $today);
+    }
+
+    protected static function range(Request $r, Carbon $today): array
+    {
+        $parse = function ($v) {
+            try {
+                return is_string($v) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $v) ? Carbon::createFromFormat('Y-m-d', $v)->startOfDay() : null;
+            } catch (\Throwable) {
+                return null;
+            }
+        };
+        $from = $parse($r->query('dari')) ?? $today->copy()->startOfMonth();
+        $to = $parse($r->query('sampai')) ?? $today;
+        if ($to->lt($from)) {
+            [$from, $to] = [$to, $from];
+        }
+        if ($from->diffInDays($to) > 366) {
+            $from = $to->copy()->subDays(366);
+        }
+
+        return [$from, $to];
+    }
+
+    /** Query string filter, untuk tautan tab/CSV. */
+    public function query(): array
+    {
+        $q = array_filter(['periode' => $this->f['periode'], 'penjamin' => $this->f['penjamin'],
+            'instalasi' => $this->f['instalasi'], 'ruangan' => $this->f['ruangan'], 'kelas' => $this->f['kelas'], 'dpjp' => $this->f['dpjp']], fn ($v) => $v !== null);
+        if ($this->f['periode'] === 'rentang') {
+            $q += ['dari' => $this->from->toDateString(), 'sampai' => $this->to->toDateString()];
+        }
+
+        return $q;
+    }
+
+    // ---------------------------------------------------------------- dasar
+
+    /** Semua filter global kecuali periode. Pendaftaran batal tidak pernah dihitung. */
+    public function base(?string $penjamin = null): Builder
+    {
+        $penjamin ??= $this->f['penjamin'];
+
+        return DB::table('simrs_kunjungan')->where('is_batal', false)
+            ->when($penjamin === 'bpjs', fn ($q) => $q->where('carabayar_id', K::BPJS))
+            ->when($penjamin === 'umum', fn ($q) => $q->where('carabayar_id', K::UMUM))
+            ->when($this->f['instalasi'], fn ($q, $v) => $q->where('instalasi_id', $v))
+            ->when($this->f['ruangan'], fn ($q, $v) => $q->where(fn ($w) => $w->where('ruangan_ranap_id', $v)->orWhere('ruangan_daftar_id', $v)))
+            ->when($this->f['kelas'], fn ($q, $v) => $q->where('kelas_ranap_id', $v))
+            ->when($this->f['dpjp'], fn ($q, $v) => $q->where(fn ($w) => $w->where('dpjp_id', $v)->orWhere('dokter_id', $v)));
+    }
+
+    protected function between(Builder $q, string $col, Carbon $from, Carbon $to): Builder
+    {
+        return $q->where($col, '>=', $from->toDateTimeString())->where($col, '<', $to->copy()->addDay()->toDateTimeString());
+    }
+
+    public function visits(?Carbon $from = null, ?Carbon $to = null): Builder
+    {
+        return $this->between($this->base(), 'tgl_pendaftaran', $from ?? $this->from, $to ?? $this->to);
+    }
+
+    public function discharged(?Carbon $from = null, ?Carbon $to = null, ?string $penjamin = null): Builder
+    {
+        return $this->between($this->base($penjamin)->whereNotNull('pasienadmisi_id'), 'tgl_pulang', $from ?? $this->from, $to ?? $this->to);
+    }
+
+    /** @return list<string> tanggal Y-m-d dalam periode */
+    public function days(): array
+    {
+        $out = [];
+        for ($d = $this->from->copy(); $d->lte($this->to); $d->addDay()) {
+            $out[] = $d->toDateString();
+        }
+
+        return $out;
+    }
+
+    // ---------------------------------------------------------------- ringkasan
+
+    public function kpis(Carbon $from, Carbon $to): array
+    {
+        $kunjungan = $this->visits($from, $to)->count();
+        $masuk = (int) $this->between($this->base()->whereNotNull('pasienadmisi_id'), 'tgl_admisi', $from, $to)->distinct()->count('pasienadmisi_id');
+        $p = $this->discharged($from, $to)->selectRaw('COUNT(DISTINCT pasienadmisi_id) AS n, AVG(lama_rawat_hari) AS alos, SUM(total) AS total,
+            SUM(CASE WHEN is_meninggal = 1 THEN 1 ELSE 0 END) AS meninggal')->first();
+        $pulang = (int) ($p->n ?? 0);
+        $census = $this->census($from, $to);
+
+        return [
+            'kunjungan' => $kunjungan, 'masuk' => $masuk, 'pulang' => $pulang,
+            'alos' => $pulang ? round((float) $p->alos, 1) : null,
+            'tagihan' => (float) ($p->total ?? 0),
+            'rata' => $pulang ? round((float) $p->total / $pulang) : null,
+            'meninggal' => (int) ($p->meninggal ?? 0),
+            'bor' => $this->bor($census),
+        ];
+    }
+
+    public function nowInpatient(): int
+    {
+        return (int) $this->base()->whereNotNull('pasienadmisi_id')->whereNull('tgl_pulang')->distinct()->count('pasienadmisi_id');
+    }
+
+    /**
+     * Sensus harian: pasien dihitung dirawat pada hari d bila tgl_admisi <= d dan (belum pulang atau tgl_pulang > d).
+     * Pasien yang masuk dan pulang di hari yang sama dihitung 1 hari (sama dengan lama rawat minimal 1).
+     * Hari setelah hari ini bernilai null.
+     *
+     * @return array<string, ?int>
+     */
+    public function census(?Carbon $from = null, ?Carbon $to = null): array
+    {
+        $from = ($from ?? $this->from)->copy()->startOfDay();
+        $to = ($to ?? $this->to)->copy()->startOfDay();
+        $last = $to->lt($this->today) ? $to : $this->today;
+        $rows = $this->base()->whereNotNull('pasienadmisi_id')->whereNotNull('tgl_admisi')
+            ->where('tgl_admisi', '<', $to->copy()->addDay()->toDateTimeString())
+            ->where(fn ($q) => $q->whereNull('tgl_pulang')->orWhere('tgl_pulang', '>=', $from->toDateTimeString()))
+            ->select('pasienadmisi_id', DB::raw('MIN(tgl_admisi) AS adm'), DB::raw('MAX(tgl_pulang) AS plg'),
+                DB::raw('SUM(CASE WHEN tgl_pulang IS NULL THEN 1 ELSE 0 END) AS open'))
+            ->groupBy('pasienadmisi_id')->get();
+
+        $diff = [];
+        foreach ($rows as $r) {
+            $adm = Carbon::parse($r->adm)->startOfDay();
+            if ($r->open || ! $r->plg) {
+                $end = $last->copy();
+            } else {
+                $plg = Carbon::parse($r->plg)->startOfDay();
+                $end = $plg->equalTo($adm) ? $plg : $plg->subDay();
+            }
+            $start = $adm->lt($from) ? $from->copy() : $adm;
+            if ($end->gt($last)) {
+                $end = $last->copy();
+            }
+            if ($end->lt($start)) {
+                continue;
+            }
+            $diff[$start->toDateString()] = ($diff[$start->toDateString()] ?? 0) + 1;
+            $stop = $end->copy()->addDay()->toDateString();
+            $diff[$stop] = ($diff[$stop] ?? 0) - 1;
+        }
+        $out = [];
+        $run = 0;
+        for ($d = $from->copy(); $d->lte($to); $d->addDay()) {
+            $k = $d->toDateString();
+            $run += $diff[$k] ?? 0;
+            $out[$k] = $d->gt($last) ? null : $run;
+        }
+
+        return $out;
+    }
+
+    /** BOR = hari rawat ÷ (tempat tidur × hari) × 100. Hanya bila ruangan/kelas tidak difilter (jumlah tempat tidur seluruh RS). */
+    public function bor(array $census): ?float
+    {
+        $beds = (int) Setting::get(SimrsSyncKunjunganCommand::BED_SETTING, 0);
+        $days = array_filter($census, fn ($v) => $v !== null);
+        if (! $beds || ! $days || $this->f['ruangan'] || $this->f['kelas']) {
+            return null;
+        }
+
+        return round(array_sum($days) / ($beds * count($days)) * 100, 1);
+    }
+
+    public function ringkasan(): array
+    {
+        $days = $this->days();
+        $visits = $this->visits()->selectRaw('DATE(tgl_pendaftaran) AS d, instalasi_id, MAX(instalasi_nama) AS nama, COUNT(*) AS n')
+            ->groupByRaw('DATE(tgl_pendaftaran), instalasi_id')->get();
+        $byInst = [];
+        foreach ($visits as $v) {
+            $id = (int) $v->instalasi_id;
+            $byInst[$id]['nama'] = $v->nama ?: 'Lainnya';
+            $byInst[$id]['data'][substr($v->d, 0, 10)] = (int) $v->n;
+        }
+        ksort($byInst);
+        $masuk = $this->between($this->base()->whereNotNull('pasienadmisi_id'), 'tgl_admisi', $this->from, $this->to)
+            ->selectRaw('DATE(tgl_admisi) AS d, COUNT(DISTINCT pasienadmisi_id) AS n')->groupByRaw('DATE(tgl_admisi)')->pluck('n', 'd');
+        $pulang = $this->discharged()->selectRaw('DATE(tgl_pulang) AS d, COUNT(DISTINCT pasienadmisi_id) AS n')->groupByRaw('DATE(tgl_pulang)')->pluck('n', 'd');
+        $census = $this->census();
+        $labels = array_map(fn ($d) => Carbon::parse($d)->translatedFormat('d M'), $days);
+        $series = fn ($map) => array_map(fn ($d) => (int) ($map[$d] ?? 0), $days);
+
+        return [
+            'kpi' => $this->kpis($this->from, $this->to) + ['dirawat' => $this->nowInpatient()],
+            'prev' => $this->kpis($this->prevFrom, $this->prevTo),
+            'beds' => (int) Setting::get(SimrsSyncKunjunganCommand::BED_SETTING, 0),
+            'charts' => [
+                'kunjungan' => ['type' => 'line', 'labels' => $labels, 'datasets' => array_values(array_map(fn ($id, $x) => [
+                    'label' => $x['nama'], 'color' => self::INSTALASI_COLORS[$id] ?? self::OTHER_COLOR, 'data' => $series($x['data']),
+                ], array_keys($byInst), $byInst))],
+                'masukPulang' => ['type' => 'bar', 'labels' => $labels, 'datasets' => [
+                    ['label' => 'Masuk', 'color' => '#2563eb', 'data' => $series($masuk)],
+                    ['label' => 'Pulang', 'color' => '#16a34a', 'data' => $series($pulang)],
+                ]],
+                'sensus' => ['type' => 'line', 'labels' => $labels, 'datasets' => [
+                    ['label' => 'Pasien dirawat', 'color' => '#7c3aed', 'data' => array_values($census)],
+                ]],
+            ],
+            'empty' => ! $visits->count() && ! $masuk->count() && ! array_filter($census),
+        ];
+    }
+
+    // ---------------------------------------------------------------- pasien pulang
+
+    public function pulang(): array
+    {
+        $count = fn (string $col, ?int $limit = null) => $this->discharged()
+            ->selectRaw("COALESCE($col, '-') AS k, COUNT(*) AS n")->groupByRaw("COALESCE($col, '-')")
+            ->orderByDesc('n')->when($limit, fn ($q) => $q->limit($limit))->pluck('n', 'k')->map(fn ($n) => (int) $n)->all();
+        $bar = fn (array $m, string $label, string $color, bool $h = false) => ['type' => 'bar', 'horizontal' => $h, 'labels' => array_keys($m),
+            'datasets' => [['label' => $label, 'color' => $color, 'data' => array_values($m)]]];
+
+        $hist = $this->discharged()->selectRaw(implode(', ', array_map(function ($k, $b) {
+            [$lo, $hi] = $b;
+            $cond = 'total >= '.$lo.($hi !== null ? ' AND total < '.$hi : '');
+
+            return "SUM(CASE WHEN $cond THEN 1 ELSE 0 END) AS b".array_search($k, array_keys(self::BUCKETS));
+        }, array_keys(self::BUCKETS), self::BUCKETS)))->first();
+        $buckets = [];
+        foreach (array_keys(self::BUCKETS) as $i => $k) {
+            $buckets[$k] = (int) ($hist->{'b'.$i} ?? 0);
+        }
+        $status = $this->discharged()->whereNotNull('status_tier')->selectRaw('status_tier AS k, COUNT(*) AS n')->groupBy('status_tier')->pluck('n', 'k');
+        $cara = $count('carakeluar_nama');
+
+        return [
+            'charts' => [
+                'ruangan' => $bar($count('ruangan_ranap_nama'), 'Pasien pulang', '#7c3aed'),
+                'kelas' => $bar($count('kelas_ranap_nama'), 'Pasien pulang', '#2563eb'),
+                'dpjp' => $bar($count('dpjp_nama', 10), 'Pasien pulang', '#0891b2', true),
+                'cara' => ['type' => 'doughnut', 'labels' => array_keys($cara), 'datasets' => [['label' => 'Cara keluar', 'data' => array_values($cara)]]],
+                'tagihan' => $bar($buckets, 'Pasien pulang', '#f97316'),
+                'status' => ['type' => 'doughnut', 'labels' => array_values(self::STATUS_LABELS),
+                    'datasets' => [['label' => 'Status tier', 'data' => array_map(fn ($k) => (int) ($status[$k] ?? 0), array_keys(self::STATUS_COLORS)),
+                        'colors' => array_values(self::STATUS_COLORS)]]],
+            ],
+            'diagnosa' => $this->topDiagnoses(),
+            'rows' => $this->pulangRows(500),
+            'total' => $this->discharged()->count(),
+        ];
+    }
+
+    public function topDiagnoses(int $limit = 10): array
+    {
+        return $this->discharged()->whereNotNull('diag_kode')
+            ->selectRaw('diag_kode, MAX(diag_nama) AS diag_nama, COUNT(*) AS jumlah, AVG(total) AS rata_tagihan, AVG(lama_rawat_hari) AS rata_lama')
+            ->groupBy('diag_kode')->orderByDesc('jumlah')->orderBy('diag_kode')->limit($limit)->get()
+            ->map(fn ($r) => ['kode' => $r->diag_kode, 'nama' => $r->diag_nama, 'jumlah' => (int) $r->jumlah,
+                'rata_tagihan' => round((float) $r->rata_tagihan), 'rata_lama' => round((float) $r->rata_lama, 1)])->all();
+    }
+
+    public function pulangRows(?int $limit = null): array
+    {
+        return $this->discharged()->orderByDesc('tgl_pulang')->when($limit, fn ($q) => $q->limit($limit))
+            ->get(['pendaftaran_id', 'tgl_pulang', 'ruangan_ranap_nama', 'kelas_ranap_nama', 'dpjp_nama', 'diag_kode', 'diag_nama',
+                'lama_rawat_hari', 'total', 'status_tier', 'carabayar_nama', 'carakeluar_nama'])
+            ->map(fn ($r) => (array) $r)->all();
+    }
+
+    // ---------------------------------------------------------------- biaya
+
+    public function biaya(): array
+    {
+        $groups = [];
+        foreach ($this->discharged()->pluck('rincian') as $json) {
+            foreach ((is_string($json) ? json_decode($json, true) : $json) ?: [] as $g) {
+                $groups[$g['kelompok']] = ($groups[$g['kelompok']] ?? 0) + (float) $g['total'];
+            }
+        }
+        arsort($groups);
+        $sum = array_sum($groups);
+
+        $perKelas = [];
+        foreach ($this->discharged()->orderBy('total')->get(['kelas_ranap_nama', 'total']) as $r) {
+            $perKelas[$r->kelas_ranap_nama ?? '-'][] = (float) $r->total;
+        }
+        ksort($perKelas);
+        $kelas = [];
+        foreach ($perKelas as $k => $v) {
+            $kelas[] = ['kelas' => $k, 'jumlah' => count($v), 'median' => self::percentile($v, 50), 'p75' => self::percentile($v, 75), 'p90' => self::percentile($v, 90)];
+        }
+
+        $weeks = [];
+        foreach ($this->discharged()->get(['tgl_pulang', 'total']) as $r) {
+            $w = Carbon::parse($r->tgl_pulang)->startOfWeek(Carbon::MONDAY)->toDateString();
+            $weeks[$w][] = (float) $r->total;
+        }
+        ksort($weeks);
+
+        return [
+            'charts' => [
+                'kelompok' => ['type' => 'bar', 'horizontal' => true, 'money' => true, 'labels' => array_keys($groups),
+                    'datasets' => [['label' => 'Tagihan', 'color' => '#2563eb', 'data' => array_map(fn ($v) => round($v), array_values($groups))]]],
+                'mingguan' => ['type' => 'line', 'money' => true, 'labels' => array_map(fn ($w) => 'Mg '.Carbon::parse($w)->translatedFormat('d M'), array_keys($weeks)),
+                    'datasets' => [['label' => 'Rata-rata tagihan', 'color' => '#f97316', 'data' => array_map(fn ($v) => round(array_sum($v) / count($v)), array_values($weeks))]]],
+            ],
+            'kelompok' => array_map(fn ($k, $v) => ['kelompok' => $k, 'nilai' => $v, 'persen' => $sum ? round($v / $sum * 100, 1) : 0], array_keys($groups), $groups),
+            'kelas' => $kelas,
+            'tindakan' => $this->topItems('tindakan'),
+            'obat' => $this->topItems('obat'),
+        ];
+    }
+
+    /** Top item dari simrs_item_harian. Filter ruangan/kelas/DPJP tidak berlaku (data per item, bukan per pasien). */
+    public function topItems(string $jenis, int $limit = 10): array
+    {
+        return DB::table('simrs_item_harian')->where('jenis', $jenis)
+            ->where('tanggal', '>=', $this->from->toDateString())->where('tanggal', '<=', $this->to->toDateString())
+            ->when($this->f['penjamin'] === 'bpjs', fn ($q) => $q->where('carabayar_id', K::BPJS))
+            ->when($this->f['penjamin'] === 'umum', fn ($q) => $q->where('carabayar_id', K::UMUM))
+            ->when($this->f['instalasi'], fn ($q, $v) => $q->where('instalasi_id', $v))
+            ->selectRaw('item_id, MAX(item_nama) AS nama, SUM(qty) AS qty, SUM(nilai) AS nilai')
+            ->groupBy('item_id')->orderByDesc('nilai')->limit($limit)->get()
+            ->map(fn ($r) => ['nama' => $r->nama, 'qty' => (float) $r->qty, 'nilai' => (float) $r->nilai])->all();
+    }
+
+    // ---------------------------------------------------------------- rawat jalan & IGD
+
+    public function rajal(): array
+    {
+        $q = fn () => $this->visits()->whereIn('instalasi_id', [K::RJ, K::IGD]);
+        $totals = $q()->orderBy('total')->pluck('total')->map(fn ($v) => (float) $v)->all();
+        $igd = $q()->where('instalasi_id', K::IGD)->selectRaw('COUNT(*) AS n, SUM(CASE WHEN pasienadmisi_id IS NOT NULL THEN 1 ELSE 0 END) AS ranap')->first();
+
+        $perPoli = [];
+        foreach ($q()->orderBy('total')->get(['ruangan_daftar_nama', 'total']) as $r) {
+            $perPoli[$r->ruangan_daftar_nama ?? '-'][] = (float) $r->total;
+        }
+        $poli = [];
+        foreach ($perPoli as $k => $v) {
+            $poli[] = ['poli' => $k, 'kunjungan' => count($v), 'median' => self::percentile($v, 50), 'p90' => self::percentile($v, 90)];
+        }
+        usort($poli, fn ($a, $b) => [$b['kunjungan'], $a['poli']] <=> [$a['kunjungan'], $b['poli']]);
+
+        $days = $this->days();
+        $daily = $q()->selectRaw('DATE(tgl_pendaftaran) AS d, instalasi_id, COUNT(*) AS n')->groupByRaw('DATE(tgl_pendaftaran), instalasi_id')->get();
+        $series = fn (int $inst) => array_map(fn ($d) => (int) ($daily->first(fn ($r) => substr($r->d, 0, 10) === $d && (int) $r->instalasi_id === $inst)?->n ?? 0), $days);
+
+        return [
+            'rj' => $q()->where('instalasi_id', K::RJ)->count(),
+            'igd' => (int) ($igd->n ?? 0),
+            'igdRanap' => (int) ($igd->ranap ?? 0),
+            'median' => self::percentile($totals, 50),
+            'poli' => $poli,
+            'charts' => [
+                'poli' => ['type' => 'bar', 'labels' => array_column($poli, 'poli'),
+                    'datasets' => [['label' => 'Kunjungan', 'color' => self::INSTALASI_COLORS[K::RJ], 'data' => array_column($poli, 'kunjungan')]]],
+                'harian' => ['type' => 'line', 'labels' => array_map(fn ($d) => Carbon::parse($d)->translatedFormat('d M'), $days), 'datasets' => [
+                    ['label' => 'Rawat jalan', 'color' => self::INSTALASI_COLORS[K::RJ], 'data' => $series(K::RJ)],
+                    ['label' => 'IGD', 'color' => self::INSTALASI_COLORS[K::IGD], 'data' => $series(K::IGD)],
+                ]],
+            ],
+        ];
+    }
+
+    // ---------------------------------------------------------------- kelengkapan klaim (selalu BPJS)
+
+    public function klaim(): array
+    {
+        $cols = ['pendaftaran_id', 'ruangan_ranap_nama', 'kelas_ranap_nama', 'hak_kelas', 'tgl_pulang'];
+        $list = fn (callable $where) => $where($this->discharged(null, null, 'bpjs'))->orderBy('tgl_pulang')->get($cols)->map(fn ($r) => (array) $r)->all();
+
+        return [
+            'tanpaDiagnosa' => $list(fn ($q) => $q->whereNull('diag_kode')),
+            'tanpaSep' => $list(fn ($q) => $q->where('ada_sep', false)),
+            'naikKelas' => $list(fn ($q) => $q->where('naik_kelas', true)),
+            'lama' => $this->base('bpjs')->whereNotNull('pasienadmisi_id')->whereNull('tgl_pulang')
+                ->where('tgl_admisi', '<', $this->today->copy()->subDays(self::LONG_STAY_DAYS)->toDateTimeString())
+                ->orderBy('tgl_admisi')->get(['pendaftaran_id', 'ruangan_ranap_nama', 'kelas_ranap_nama', 'dpjp_nama', 'tgl_admisi'])
+                ->map(fn ($r) => (array) $r + ['hari' => (int) Carbon::parse($r->tgl_admisi)->startOfDay()->diffInDays($this->today)])->all(),
+        ];
+    }
+
+    // ---------------------------------------------------------------- pendukung
+
+    /** Pilihan dropdown dari data lokal. */
+    public static function options(): array
+    {
+        $pairs = function (array $cols) {
+            $out = [];
+            foreach ($cols as [$id, $nama]) {
+                foreach (DB::table('simrs_kunjungan')->whereNotNull($id)->select($id.' AS id', DB::raw('MAX('.$nama.') AS nama'))->groupBy($id)->get() as $r) {
+                    $out[(int) $r->id] = $r->nama ?: '#'.$r->id;
+                }
+            }
+            asort($out);
+
+            return $out;
+        };
+
+        return [
+            'instalasi' => $pairs([['instalasi_id', 'instalasi_nama']]),
+            'ruangan' => $pairs([['ruangan_ranap_id', 'ruangan_ranap_nama'], ['ruangan_daftar_id', 'ruangan_daftar_nama']]),
+            'kelas' => $pairs([['kelas_ranap_id', 'kelas_ranap_nama']]),
+            'dpjp' => $pairs([['dpjp_id', 'dpjp_nama'], ['dokter_id', 'dokter_nama']]),
+        ];
+    }
+
+    /** Persentil dengan interpolasi linier. $sorted harus terurut naik. */
+    public static function percentile(array $sorted, float $p): ?float
+    {
+        $n = count($sorted);
+        if (! $n) {
+            return null;
+        }
+        $sorted = array_values($sorted);
+        $pos = ($n - 1) * $p / 100;
+        $lo = (int) floor($pos);
+        $hi = (int) ceil($pos);
+
+        return round($sorted[$lo] + ($sorted[$hi] - $sorted[$lo]) * ($pos - $lo), 2);
+    }
+
+    /** "Data per": MAX(synced_at) tabel lokal; cache hanya pelengkap bila tabel masih kosong. */
+    public static function freshness(): array
+    {
+        $max = DB::table('simrs_kunjungan')->max('synced_at');
+        $cached = Cache::get(SimrsSyncKunjunganCommand::CACHE_KEY);
+        $syncedAt = $max ? Carbon::parse($max) : ($cached ? Carbon::parse($cached) : null);
+        $last = SyncLog::where('message', 'like', SimrsSyncKunjunganCommand::LOG_PREFIX.'%')->latest('id')->first();
+
+        return [
+            'syncedAt' => $syncedAt,
+            'stale' => ! $syncedAt || $syncedAt->lt(Carbon::now()->subMinutes(self::STALE_MINUTES)),
+            'lastError' => $last && ! $last->ok ? $last : null,
+            'staleMinutes' => self::STALE_MINUTES,
+        ];
+    }
+}
