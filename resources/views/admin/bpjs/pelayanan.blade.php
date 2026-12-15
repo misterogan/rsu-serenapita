@@ -33,6 +33,11 @@
   $fresh = ($syncedAt ? 'Data per '.($syncedAt->isToday() ? $syncedAt->format('H:i') : $syncedAt->translatedFormat('d M Y H:i')) : 'Belum pernah sinkron')
       .' · '.($warn ? 'belum diperbarui lebih dari '.$staleMinutes.' menit' : 'diperbarui tiap '.PR::SYNC_EVERY_MINUTES.' menit')
       .($lastError ? ' · sinkron terakhir gagal' : '');
+  $freshShort = $syncedAt ? 'Data per '.($syncedAt->isToday() ? $syncedAt->format('H:i') : $syncedAt->translatedFormat('d M H:i')) : 'Belum sinkron';
+  $summary = [$f['periode'] === 'rentang' ? PR::rangeLabel($r->from, $r->to) : PR::PERIODS[$f['periode']], PR::PENJAMIN[$f['penjamin']]];
+  foreach ($fields as $k => $label) {
+      if ($f[$k] !== null) $summary[] = $options[$k][$f[$k]] ?? '#'.$f[$k];
+  }
 @endphp
 
 <style>
@@ -60,7 +65,24 @@
   .pl-reset{font-size:12px;font-weight:700}
   .pl-info{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between;margin-top:12px;padding-top:10px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
   .pl-fresh{font-weight:600}.pl-fresh.ok{background:#E6F4EE;color:var(--green)}.pl-fresh.warn{background:#FBF0DC;color:var(--amber)}
-  .pl-ftoggle{display:none}
+  .pl-fbar{transition:padding .2s ease}
+  .pl-fbar.collapsed{padding-top:7px;padding-bottom:7px}
+  .pl-fhead{display:flex;align-items:center;gap:10px;min-height:30px}
+  .pl-fhead-t{font-size:12px;font-weight:700;color:var(--muted)}
+  .pl-sum{display:none;flex:1 1 auto;min-width:0;align-items:center;gap:8px;overflow:hidden;white-space:nowrap}
+  .pl-sum-txt{min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:13px;font-weight:600;color:var(--ink)}
+  .pl-sum .badge{flex:0 0 auto}
+  .pl-fbar.collapsed .pl-fhead{cursor:pointer}
+  .pl-fbar.collapsed .pl-sum{display:flex}
+  .pl-fbar.collapsed .pl-fhead-t{display:none}
+  .pl-ftoggle{margin-left:auto;flex:0 0 auto;display:inline-flex;align-items:center;gap:6px}
+  .pl-ftoggle svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
+  .pl-body{display:grid;grid-template-rows:1fr;transition:grid-template-rows .2s ease}
+  .pl-body>div{min-height:0;overflow:hidden;padding-top:10px}
+  .pl-fbar.collapsed .pl-body{grid-template-rows:0fr}
+  .pl-fbar.collapsed .pl-body>div{visibility:hidden;transition:visibility 0s .2s}
+  .pl-fbar.noanim,.pl-fbar.noanim .pl-body,.pl-fbar.noanim .pl-body>div{transition:none}
+  @media (prefers-reduced-motion:reduce){.pl-fbar,.pl-body,.pl-body>div{transition:none!important}}
   .pl-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px;margin-bottom:16px;align-items:stretch}
   .pl-grid>.mg-card{margin:0}
   .pl-chart{display:flex;flex-direction:column}
@@ -79,18 +101,26 @@
   @media (max-width:900px){.pl-r2{grid-template-columns:repeat(2,minmax(0,1fr))}}
   @media (max-width:640px){
     .pl-fbar{padding:10px 12px}
-    .pl-ftoggle{display:inline-flex}
-    .pl-fbar:not(.open) .pl-rows{display:none}
-    .pl-rows{margin-top:12px}
+    .pl-ftoggle-l{display:none}
     .pl-r2{grid-template-columns:1fr}
     .pl-push{margin-left:0}
     .pl-row>*{width:100%}.pl-dates .pl-ctl{width:100%}.pl-dates>div{flex:1}
   }
 </style>
 
-<form class="card pl-fbar" method="get" action="{{ route('admin.bpjs.pelayanan') }}" data-filter data-noload>
-  <button type="button" class="btn sm pl-ftoggle" data-ftoggle aria-expanded="false" aria-controls="pl-rows">Filter ({{ count($chips) }} aktif)</button>
-  <div class="pl-rows" id="pl-rows">
+<form class="card pl-fbar" method="get" action="{{ route('admin.bpjs.pelayanan') }}" data-filter data-noload data-fkey="bpjs.pelayanan.filter.{{ auth()->id() }}">
+  <div class="pl-fhead" data-fhead>
+    <span class="pl-fhead-t">Filter</span>
+    <div class="pl-sum">
+      <span class="pl-sum-txt" title="{{ implode(' · ', $summary) }}">{{ implode(' · ', $summary) }}</span>
+      <span class="badge pl-fresh {{ $warn ? 'warn' : 'ok' }}">{{ $freshShort }}</span>
+    </div>
+    <button type="button" class="btn sm pl-ftoggle" data-ftoggle aria-expanded="true" aria-controls="pl-body" aria-label="Sembunyikan filter">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18l-7 8v5l-4 2v-7z"/></svg><span class="pl-ftoggle-l" data-ftoggle-l>Sembunyikan filter</span>
+    </button>
+  </div>
+  <div class="pl-body" id="pl-body"><div>
+  <div class="pl-rows">
     <div class="pl-row">
       <fieldset>
         <legend class="pl-lbl">Periode</legend>
@@ -142,7 +172,21 @@
     <span>{{ $info }}</span>
     <span class="badge pl-fresh {{ $warn ? 'warn' : 'ok' }}" role="status" @if($lastError) title="Sinkron terakhir gagal {{ $lastError->created_at->translatedFormat('d M H:i') }}" @endif>{{ $fresh }}</span>
   </div>
+  </div></div>
 </form>
+<script>
+  /* Pasang status awal sebelum tampil agar tidak berkedip; default: tersembunyi di HP, tampil di desktop. */
+  (function (f) {
+    var v = null;
+    try { v = localStorage.getItem(f.dataset.fkey); } catch (e) {}
+    var hide = v === null ? window.matchMedia("(max-width:640px)").matches : v === "0";
+    if (!hide) return;
+    f.classList.add("collapsed", "noanim");
+    var b = f.querySelector("[data-ftoggle]");
+    b.setAttribute("aria-expanded", "false"); b.setAttribute("aria-label", "Tampilkan filter");
+    f.querySelector("[data-ftoggle-l]").textContent = "Tampilkan filter";
+  })(document.currentScript.previousElementSibling);
+</script>
 
 <nav class="mg-tabs" role="tablist" aria-label="Bagian dasbor">
   @foreach($tabs as $k => $label)<button type="button" role="tab" id="t-{{ $k }}" aria-controls="p-{{ $k }}" data-tab="{{ $k }}" aria-selected="false">{{ $label }}</button>@endforeach
@@ -154,5 +198,5 @@
 
 @push('scripts')
 <script src="{{ asset('vendor/chartjs/chart.umd.min.js') }}"></script>
-<script src="{{ asset('js/bpjs-pelayanan.js') }}?v=2"></script>
+<script src="{{ asset('js/bpjs-pelayanan.js') }}?v=3"></script>
 @endpush
