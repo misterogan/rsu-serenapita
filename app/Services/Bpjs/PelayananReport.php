@@ -64,16 +64,20 @@ class PelayananReport
 
             return [$from, $to->gt($end) ? $end : $to];
         }
-        $len = (int) $this->from->diffInDays($this->to) + 1;
+        $len = (int) $this->from->diffInDays($this->periodEnd()) + 1;
         $prevTo = $this->from->copy()->subDay();
 
         return [$prevTo->copy()->subDays($len - 1), $prevTo];
     }
 
-    /** Akhir periode yang sudah berjalan: untuk "Bulan ini" dipotong di hari ini. */
+    /** Akhir periode efektif: periode yang berakhir di masa depan dipotong di hari ini (minimal tanggal awal). */
     public function periodEnd(): Carbon
     {
-        return ($this->f['periode'] ?? null) === 'bulan' && $this->today->lt($this->to) ? $this->today->copy() : $this->to->copy();
+        if ($this->to->lte($this->today)) {
+            return $this->to->copy();
+        }
+
+        return ($this->today->lt($this->from) ? $this->from : $this->today)->copy();
     }
 
     public static function fromRequest(Request $r, ?Carbon $today = null): self
@@ -183,7 +187,7 @@ class PelayananReport
     public function days(): array
     {
         $out = [];
-        for ($d = $this->from->copy(); $d->lte($this->to); $d->addDay()) {
+        for ($d = $this->from->copy(), $end = $this->periodEnd(); $d->lte($end); $d->addDay()) {
             $out[] = $d->toDateString();
         }
 
@@ -226,7 +230,7 @@ class PelayananReport
     public function census(?Carbon $from = null, ?Carbon $to = null): array
     {
         $from = ($from ?? $this->from)->copy()->startOfDay();
-        $to = ($to ?? $this->to)->copy()->startOfDay();
+        $to = ($to ?? $this->periodEnd())->copy()->startOfDay();
         $last = $to->lt($this->today) ? $to : $this->today;
         $rows = $this->base()->whereNotNull('pasienadmisi_id')->whereNotNull('tgl_admisi')
             ->where('tgl_admisi', '<', $to->copy()->addDay()->toDateTimeString())
@@ -298,7 +302,7 @@ class PelayananReport
         $series = fn ($map) => array_map(fn ($d) => (int) ($map[$d] ?? 0), $days);
 
         return [
-            'kpi' => $this->kpis($this->from, $this->to) + ['dirawat' => $this->nowInpatient()],
+            'kpi' => $this->kpis($this->from, $this->periodEnd()) + ['dirawat' => $this->nowInpatient()],
             'prev' => $this->kpis($this->prevFrom, $this->prevTo),
             'beds' => (int) Setting::get(SimrsSyncKunjunganCommand::BED_SETTING, 0),
             'charts' => [
