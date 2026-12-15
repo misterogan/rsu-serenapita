@@ -88,7 +88,10 @@ Route::prefix('admin')->name('admin.')->group(function () {
         });
         Route::get('/dashboard', Admin\DashboardController::class)->middleware('module:dashboard')->name('dashboard');
         Route::middleware('module:bpjs')->prefix('bpjs')->name('bpjs.')->group(function () {
-            Route::get('/', [Admin\BpjsDashboardController::class, 'index'])->name('index');
+            Route::get('/', [Admin\PelayananDashboardController::class, 'index'])->name('pelayanan');
+            Route::get('/tab/{tab}', [Admin\PelayananDashboardController::class, 'section'])->whereAlpha('tab')->name('pelayanan.tab');
+            Route::get('/export/{report}', [Admin\PelayananDashboardController::class, 'export'])->whereAlpha('report')->name('pelayanan.export');
+            Route::get('/monitor', [Admin\BpjsDashboardController::class, 'index'])->name('index');
             Route::get('/pasien/{pendaftaran}', [Admin\BpjsDashboardController::class, 'show'])->whereNumber('pendaftaran')->name('show');
             Route::get('/tier', [Admin\BpjsTierController::class, 'edit'])->name('tier');
             Route::put('/tier', [Admin\BpjsTierController::class, 'update'])->name('tier.update');

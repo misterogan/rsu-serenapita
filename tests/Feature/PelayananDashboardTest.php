@@ -1,0 +1,298 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Console\Commands\SimrsSyncKunjunganCommand;
+use App\Models\Role;
+use App\Models\Setting;
+use App\Models\SimrsItemHarian;
+use App\Models\SimrsKunjungan;
+use App\Models\SyncLog;
+use App\Models\User;
+use App\Services\Bpjs\PelayananReport;
+use App\Services\Bpjs\SimrsKunjunganRepository;
+use Database\Seeders\BpjsTierSettingSeeder;
+use Database\Seeders\DashboardBpjsRoleSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use RuntimeException;
+use Tests\TestCase;
+
+/** Dasbor Pelayanan hanya membaca tabel lokal; SIMRS diganti repository tiruan, tidak ada koneksi ke simrs_ro. */
+class PelayananDashboardTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected User $admin;
+    protected User $bpjs;
+    protected User $other;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Carbon::setTestNow('2026-12-15 10:00:00');
+        $this->seed([DashboardBpjsRoleSeeder::class, BpjsTierSettingSeeder::class]);
+        $mk = fn (string $email, Role $role) => User::create(['name' => $email, 'email' => $email, 'password' => 'rahasia-12345',
+            'role_id' => $role->id, 'is_active' => true, 'must_change_password' => false]);
+        $this->admin = $mk('admin-pl@test.id', Role::firstOrCreate(['name' => Role::ADMIN], ['permissions' => []]));
+        $this->bpjs = $mk('bpjs-pl@test.id', Role::where('name', DashboardBpjsRoleSeeder::NAME)->firstOrFail());
+        $this->other = $mk('humas-pl@test.id', Role::create(['name' => 'Staf uji pelayanan', 'permissions' => ['dashboard']]));
+    }
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+        parent::tearDown();
+    }
+
+    protected function visit(int $id, string $tgl, array $x = []): void
+    {
+        SimrsKunjungan::create($x + [
+            'pendaftaran_id' => $id, 'tgl_pendaftaran' => $tgl, 'instalasi_id' => 1, 'instalasi_nama' => 'Rawat Jalan',
+            'ruangan_daftar_id' => 11, 'ruangan_daftar_nama' => 'Poli Dalam', 'carabayar_id' => 6, 'carabayar_nama' => 'BPJS',
+            'dokter_id' => 71, 'dokter_nama' => 'dr. Poli', 'total' => 100000, 'synced_at' => '2026-12-15 09:55:00',
+        ]);
+    }
+
+    protected function ranap(int $id, string $tgl, int $admisi, ?string $pulang, array $x = []): void
+    {
+        $this->visit($id, $tgl, $x + [
+            'instalasi_id' => 3, 'instalasi_nama' => 'Rawat Inap', 'pasienadmisi_id' => $admisi, 'tgl_admisi' => $tgl, 'tgl_pulang' => $pulang,
+            'ruangan_ranap_id' => 21, 'ruangan_ranap_nama' => 'Mawar', 'kelas_ranap_id' => 3, 'kelas_ranap_nama' => 'KELAS 3',
+            'dpjp_id' => 81, 'dpjp_nama' => 'dr. DPJP', 'ada_sep' => true, 'diag_kode' => 'A09', 'diag_nama' => 'Diare',
+        ]);
+    }
+
+    /** Data tiruan Desember 2026 (hari ini 15 Des) + pembanding November. */
+    protected function seedVisits(): void
+    {
+        $this->visit(1, '2026-12-02 08:00:00');
+        $this->visit(2, '2026-12-03 08:00:00', ['is_batal' => true]);
+        $this->ranap(3, '2026-12-05 08:00:00', 30, '2026-12-08 10:00:00', ['instalasi_id' => 2, 'instalasi_nama' => 'IGD', 'lama_rawat_hari' => 3, 'total' => 5000000,
+            'status_tier' => 'kuning', 'rincian' => [['kelompok' => 'Kamar', 'total' => 3000000], ['kelompok' => 'Obat', 'total' => 2000000]]]);
+        $this->ranap(4, '2026-12-10 09:00:00', 40, '2026-12-10 17:00:00', ['lama_rawat_hari' => 1, 'total' => 1000000, 'is_meninggal' => true,
+            'status_tier' => 'hijau', 'ada_sep' => false, 'diag_kode' => null, 'diag_nama' => null, 'naik_kelas' => true, 'kelas_ranap_id' => 1, 'hak_kelas' => '2']);
+        $this->ranap(5, '2026-11-28 10:00:00', 50, null, ['total' => 2500000]);
+        $this->visit(6, '2026-12-04 08:00:00', ['carabayar_id' => 5, 'carabayar_nama' => 'Umum']);
+        $this->visit(7, '2026-11-20 08:00:00');
+        Setting::put(SimrsSyncKunjunganCommand::BED_SETTING, 10);
+    }
+
+    protected function report(array $q = []): PelayananReport
+    {
+        return PelayananReport::fromRequest(Request::create('/', 'GET', $q));
+    }
+
+    public function test_access_403_and_200(): void
+    {
+        $this->get(route('admin.bpjs.pelayanan'))->assertRedirect();
+        $this->actingAs($this->other)->get(route('admin.bpjs.pelayanan'))->assertForbidden();
+        $this->actingAs($this->other)->get(route('admin.bpjs.pelayanan.tab', 'ringkasan'))->assertForbidden();
+        $this->actingAs($this->other)->get(route('admin.bpjs.pelayanan.export', 'pulang'))->assertForbidden();
+        $this->actingAs($this->bpjs)->get(route('admin.bpjs.pelayanan'))->assertOk()->assertSee('Ringkasan')->assertSee('Kelengkapan Klaim');
+        $this->actingAs($this->admin)->get(route('admin.bpjs.pelayanan'))->assertOk()->assertSee('Setting tier');
+        $this->actingAs($this->bpjs)->get(route('admin.bpjs.pelayanan.tab', 'tidakada'))->assertNotFound();
+        $this->actingAs($this->bpjs)->get('/admin')->assertRedirect(url('admin/bpjs'));
+    }
+
+    public function test_kpi_masuk_pulang_sensus_alos(): void
+    {
+        $this->seedVisits();
+        $r = $this->report();
+        $this->assertSame('2026-12-01', $r->from->toDateString());
+        $this->assertSame('2026-12-31', $r->to->toDateString());
+        $this->assertSame('2026-10-31', $r->prevFrom->toDateString());
+
+        $k = $r->kpis($r->from, $r->to);
+        $this->assertSame(3, $k['kunjungan']);   // 1, 3, 4 (batal, Umum, November tidak dihitung)
+        $this->assertSame(2, $k['masuk']);
+        $this->assertSame(2, $k['pulang']);
+        $this->assertSame(2.0, $k['alos']);
+        $this->assertSame(6000000.0, $k['tagihan']);
+        $this->assertEquals(3000000, $k['rata']);
+        $this->assertSame(1, $k['meninggal']);
+        $this->assertSame(1, $r->nowInpatient());
+
+        $c = $r->census();
+        $this->assertSame(1, $c['2026-12-01']);   // hanya admisi 50
+        $this->assertSame(2, $c['2026-12-05']);
+        $this->assertSame(2, $c['2026-12-07']);
+        $this->assertSame(1, $c['2026-12-08']);   // pulang 8 Des tidak dihitung di hari pulang
+        $this->assertSame(2, $c['2026-12-10']);   // masuk & pulang di hari yang sama = 1 hari
+        $this->assertSame(1, $c['2026-12-15']);
+        $this->assertNull($c['2026-12-16']);      // setelah hari ini
+        $this->assertSame(12.7, $k['bor']);       // 19 hari rawat / (10 TT x 15 hari)
+
+        $prev = $r->kpis($r->prevFrom, $r->prevTo);
+        $this->assertSame(2, $prev['kunjungan']); // 5 dan 7
+        $this->assertSame(1, $prev['masuk']);
+        $this->assertNull($this->report(['ruangan' => 21])->kpis($r->from, $r->to)['bor']);
+    }
+
+    public function test_filter_penjamin_and_periode(): void
+    {
+        $this->seedVisits();
+        $count = fn (array $q) => $this->report($q)->visits()->count();
+        $this->assertSame(4, $count(['penjamin' => 'semua']));
+        $this->assertSame(1, $count(['penjamin' => 'umum']));
+        $this->assertSame(3, $count(['penjamin' => 'xx']));                 // tidak dikenal => BPJS
+        $this->assertSame(2, $count(['periode' => 'bulanlalu']));
+        $this->assertSame(0, $count(['periode' => 'hari']));
+        $this->assertSame(1, $count(['periode' => 'rentang', 'dari' => '2026-12-05', 'sampai' => '2026-12-08']));
+        $this->assertSame(1, $this->report(['periode' => 'rentang', 'dari' => '2026-12-05', 'sampai' => '2026-12-08'])->discharged()->count());
+        $this->assertSame(1, $count(['instalasi' => 2]));
+        $this->assertSame(2, $count(['ruangan' => 21]));
+        $this->assertSame(['periode' => 'rentang', 'penjamin' => 'umum', 'dari' => '2026-12-05', 'sampai' => '2026-12-08'],
+            $this->report(['periode' => 'rentang', 'penjamin' => 'umum', 'dari' => '2026-12-05', 'sampai' => '2026-12-08'])->query());
+    }
+
+    public function test_tabs_render_from_local_tables_without_simrs_queries(): void
+    {
+        $this->seedVisits();
+        SimrsItemHarian::create(['tanggal' => '2026-12-05', 'carabayar_id' => 6, 'instalasi_id' => 2, 'jenis' => 'tindakan', 'item_id' => 1,
+            'item_nama' => 'Visite dokter', 'qty' => 2, 'nilai' => 300000]);
+        config(['database.connections.simrs_ro.host' => '203.0.113.1']);
+        $connections = [];
+        DB::listen(function ($q) use (&$connections) {
+            $connections[] = $q->connectionName;
+        });
+
+        $this->actingAs($this->bpjs)->get(route('admin.bpjs.pelayanan'))->assertOk()->assertSee('Data per 15 Des 2026 09:55')->assertDontSee('Data belum diperbarui');
+        $tab = fn (string $t, array $q = []) => $this->actingAs($this->bpjs)->get(route('admin.bpjs.pelayanan.tab', [$t] + $q))->assertOk();
+        $tab('ringkasan')->assertSee('Masuk rawat inap')->assertSee('12,7%');
+        $tab('pulang')->assertSee('A09')->assertSee('Mawar')->assertSee('Rp 5.000.000');
+        $tab('biaya')->assertSee('Kamar')->assertSee('Visite dokter');
+        $tab('rajal')->assertSee('Poli Dalam');
+        $tab('klaim')->assertSee('Tanpa SEP')->assertSee('KELAS 3 / hak 2');
+        $tab('tier')->assertSee('Buka halaman penuh');
+        $tab('ringkasan', ['periode' => 'rentang', 'dari' => '2026-01-01', 'sampai' => '2026-01-31'])->assertSee('Tidak ada data untuk filter ini');
+
+        $this->assertNotContains('simrs_ro', $connections);
+    }
+
+    public function test_csv_export(): void
+    {
+        $this->seedVisits();
+        $res = $this->actingAs($this->bpjs)->get(route('admin.bpjs.pelayanan.export', 'pulang'));
+        $res->assertOk();
+        $csv = $res->streamedContent();
+        $this->assertStringContainsString('"ID pendaftaran";"Tanggal pulang"', $csv);
+        $this->assertStringContainsString('5000000', $csv);
+        $this->assertStringNotContainsString('dr. Poli', $csv);
+        $klaim = $this->actingAs($this->bpjs)->get(route('admin.bpjs.pelayanan.export', 'klaim'))->streamedContent();
+        $this->assertStringContainsString('"Tanpa SEP";4', $klaim);
+        $this->actingAs($this->bpjs)->get(route('admin.bpjs.pelayanan.export', 'lain'))->assertNotFound();
+    }
+
+    public function test_freshness_uses_max_synced_at_and_warns_after_30_minutes(): void
+    {
+        $this->visit(1, '2026-12-02 08:00:00', ['synced_at' => '2026-12-15 09:00:00']);
+        cache()->forever(SimrsSyncKunjunganCommand::CACHE_KEY, '2026-12-15T09:59:00+07:00'); // pelengkap, kalah dari tabel
+        $f = PelayananReport::freshness();
+        $this->assertSame('2026-12-15 09:00:00', $f['syncedAt']->toDateTimeString());
+        $this->assertTrue($f['stale']);
+        $this->actingAs($this->bpjs)->get(route('admin.bpjs.pelayanan'))->assertOk()->assertSee('Data belum diperbarui lebih dari 30 menit');
+    }
+
+    // ---------------------------------------------------------------- sync
+
+    protected function fakeRepo(?array $kunjungan, array $items = [], ?int $beds = 12): void
+    {
+        $this->app->instance(SimrsKunjunganRepository::class, new class($kunjungan, $items, $beds) extends SimrsKunjunganRepository
+        {
+            public ?string $from = null;
+
+            public function __construct(private ?array $k, private array $i, private ?int $b) {}
+
+            public function configured(): bool
+            {
+                return true;
+            }
+
+            public function fetchKunjungan(string $from): array
+            {
+                $this->from = $from;
+
+                return $this->k ?? throw new RuntimeException('koneksi ditolak');
+            }
+
+            public function fetchItemHarian(string $from): array
+            {
+                return array_values(array_filter($this->i, fn ($it) => $it['tanggal'] >= substr($from, 0, 10)));
+            }
+
+            public function tempatTidur(): ?int
+            {
+                return $this->b;
+            }
+        });
+    }
+
+    protected function simrsRow(int $pid, array $x = []): array
+    {
+        return $x + ['pendaftaran_id' => $pid, 'tgl_pendaftaran' => '2026-12-10 08:00:00', 'instalasi_id' => 3, 'instalasi_nama' => 'Rawat Inap',
+            'ruangan_daftar_id' => 1, 'ruangan_daftar_nama' => 'IGD', 'carabayar_id' => 6, 'carabayar_nama' => 'BPJS', 'dokter_id' => 1, 'dokter_nama' => 'dr. A',
+            'status_periksa' => 1, 'pasienadmisi_id' => 900, 'tgl_admisi' => '2026-12-10 09:00:00', 'tgl_pulang' => '2026-12-12 07:00:00',
+            'ruangan_ranap_id' => 2, 'ruangan_ranap_nama' => 'Mawar', 'kelas_ranap_id' => 1, 'kelas_ranap_nama' => 'KELAS 1', 'dpjp_id' => 3,
+            'dpjp_nama' => 'dr. B', 'hak_kelas' => '3'];
+    }
+
+    public function test_sync_builds_rows_and_only_touches_the_window(): void
+    {
+        $this->visit(100, '2026-10-01 08:00:00');                       // di luar jendela: tetap
+        $this->visit(101, '2026-12-01 08:00:00');                       // di dalam jendela, hilang dari SIMRS: dihapus
+        SimrsItemHarian::create(['tanggal' => '2026-10-05', 'carabayar_id' => 6, 'instalasi_id' => 1, 'jenis' => 'obat', 'item_id' => 9, 'qty' => 1, 'nilai' => 1]);
+        SimrsItemHarian::create(['tanggal' => '2026-12-01', 'carabayar_id' => 6, 'instalasi_id' => 1, 'jenis' => 'obat', 'item_id' => 9, 'qty' => 1, 'nilai' => 1]);
+
+        $this->fakeRepo([
+            'rows' => [$this->simrsRow(200), $this->simrsRow(201, ['status_periksa' => 402, 'pasienadmisi_id' => null, 'carabayar_id' => 5])],
+            'items' => [['pendaftaran_id' => 200, 'jenis' => 'tindakan', 'kelompok' => 'Kamar', 'jumlah' => 6000000.0],
+                ['pendaftaran_id' => 200, 'jenis' => 'obat', 'kelompok' => null, 'jumlah' => 1500000.0]],
+            'estimasi' => [900 => 10000000.0],
+            'pulang' => [200 => ['carakeluar_nama' => 'Dipulangkan', 'is_meninggal' => false]],
+            'sep' => [200 => true],
+            'diag' => [200 => ['kode' => 'J18', 'nama' => 'Pneumonia']],
+        ], [['tanggal' => '2026-12-11', 'carabayar_id' => 6, 'instalasi_id' => 3, 'jenis' => 'tindakan', 'item_id' => 5, 'item_nama' => 'Visite',
+            'groupinacbg_nama' => 'Kamar', 'qty' => 2.0, 'nilai' => 200000.0]]);
+
+        $this->artisan('simrs:sync-kunjungan')->assertSuccessful();
+        $this->assertSame('2026-11-01 00:00:00', app(SimrsKunjunganRepository::class)->from);
+
+        $this->assertEqualsCanonicalizing([100, 200, 201], SimrsKunjungan::pluck('pendaftaran_id')->all());
+        $k = SimrsKunjungan::where('pendaftaran_id', 200)->first();
+        $this->assertSame(7500000.0, $k->total);
+        $this->assertSame(2, $k->lama_rawat_hari);
+        $this->assertTrue($k->naik_kelas);                              // kelas 1, hak 3
+        $this->assertTrue($k->ada_sep);
+        $this->assertSame('J18', $k->diag_kode);
+        $this->assertSame('kuning', $k->status_tier);                   // 75% dari estimasi INA-CBG
+        $this->assertSame(75.0, $k->persen_batas);
+        $this->assertSame('Tanpa kelompok', $k->rincian[1]['kelompok']);
+        $batal = SimrsKunjungan::where('pendaftaran_id', 201)->first();
+        $this->assertTrue($batal->is_batal);
+        $this->assertNull($batal->status_tier);
+
+        $this->assertEqualsCanonicalizing(['2026-10-05', '2026-12-11'], SimrsItemHarian::pluck('tanggal')->map->toDateString()->all());
+        $this->assertSame(12, Setting::get(SimrsSyncKunjunganCommand::BED_SETTING));
+
+        Carbon::setTestNow('2027-02-10 10:00:00');
+        $this->artisan('simrs:sync-kunjungan')->assertSuccessful();
+        $this->assertSame('2027-01-01 00:00:00', app(SimrsKunjunganRepository::class)->from);
+        $this->artisan('simrs:sync-kunjungan --full')->assertSuccessful();
+        $this->assertSame('2026-11-01 00:00:00', app(SimrsKunjunganRepository::class)->from);
+    }
+
+    public function test_failed_sync_keeps_local_data(): void
+    {
+        $this->visit(101, '2026-12-01 08:00:00');
+        SimrsItemHarian::create(['tanggal' => '2026-12-01', 'carabayar_id' => 6, 'instalasi_id' => 1, 'jenis' => 'obat', 'item_id' => 9, 'qty' => 1, 'nilai' => 1]);
+        $this->fakeRepo(null);
+
+        $this->artisan('simrs:sync-kunjungan')->assertFailed();
+        $this->assertSame(1, SimrsKunjungan::count());
+        $this->assertSame(1, SimrsItemHarian::count());
+        $this->assertFalse(SyncLog::latest('id')->first()->ok);
+    }
+}

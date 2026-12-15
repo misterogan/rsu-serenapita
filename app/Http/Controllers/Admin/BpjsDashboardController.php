@@ -18,6 +18,12 @@ class BpjsDashboardController extends Controller
 
     public function index(Request $request)
     {
+        return view('admin.bpjs.index', $this->monitorData($request));
+    }
+
+    /** Data monitoring tier (dipakai halaman ini dan tab "Monitoring Tier" di Dasbor Pelayanan). */
+    public function monitorData(Request $request): array
+    {
         $all = BpjsSnapshot::query()->get();
         $f = [
             'ruangan' => (string) $request->query('ruangan', ''),
@@ -35,14 +41,14 @@ class BpjsDashboardController extends Controller
         ] + array_map(fn ($st) => $g->where('status', $st)->count(), array_combine(array_keys(BpjsSnapshot::STATUSES), array_keys(BpjsSnapshot::STATUSES))))
             ->sortKeys()->values();
 
-        return view('admin.bpjs.index', [
+        return [
             'rows' => $rows, 'wards' => $wards, 'f' => $f,
             'counts' => $all->countBy('status'), 'jumlah' => $all->count(),
             'ruangans' => $all->pluck('ruangan')->filter()->unique()->sort()->values(),
             'kelases' => $all->pluck('kelas')->filter()->unique()->sort()->values(),
             'usesTier' => $all->contains('pembanding', 'tier'),
             'isAdmin' => BpjsTierController::isAdmin($request->user()),
-        ] + $this->freshness($all->max('synced_at')));
+        ] + $this->freshness($all->max('synced_at'));
     }
 
     /** Detail satu pasien: rincian per kelompok INA-CBG dan grafik kenaikan tagihan per jam. */
