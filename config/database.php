@@ -99,6 +99,21 @@ return [
             'sslmode' => env('DB_SSLMODE', 'prefer'),
         ],
 
+        // SIMRS db_serenapita (PostgreSQL 10), hanya dibaca oleh bpjs:sync. User DB-nya read-only.
+        'simrs_ro' => [
+            'driver' => 'pgsql',
+            'host' => env('SIMRS_DB_HOST', ''),
+            'port' => env('SIMRS_DB_PORT', '5432'),
+            'database' => env('SIMRS_DB_DATABASE', 'db_serenapita'),
+            'username' => env('SIMRS_DB_USERNAME', ''),
+            'password' => env('SIMRS_DB_PASSWORD', ''),
+            'charset' => 'utf8',
+            'prefix' => '',
+            'prefix_indexes' => true,
+            'search_path' => 'public',
+            'sslmode' => 'prefer',
+        ],
+
         'sqlsrv' => [
             'driver' => 'sqlsrv',
             'url' => env('DB_URL'),
