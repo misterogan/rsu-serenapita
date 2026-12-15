@@ -1,9 +1,9 @@
 @use('App\Support\Fmt', 'F')
 <div class="mg-kpis">
-  @include('admin.bpjs._kpi', ['label' => 'Kunjungan rawat jalan', 'value' => F::n($rj), 'note' => 'tanpa pendaftaran batal'])
-  @include('admin.bpjs._kpi', ['label' => 'Kunjungan IGD', 'value' => F::n($igd), 'note' => 'tanpa pendaftaran batal'])
-  @include('admin.bpjs._kpi', ['label' => 'Median tagihan per kunjungan', 'value' => $median !== null ? F::rp($median) : '—', 'note' => 'rawat jalan + IGD'])
-  @include('admin.bpjs._kpi', ['label' => 'IGD lanjut rawat inap', 'value' => $igd ? F::pf($igdRanap, $igd).'%' : '—', 'note' => F::n($igdRanap).' dari '.F::n($igd).' kunjungan IGD'])
+  @include('admin.bpjs._kpi', ['label' => 'Kunjungan rawat jalan', 'icon' => 'users', 'value' => F::n($rj), 'note' => 'tanpa pendaftaran batal'])
+  @include('admin.bpjs._kpi', ['label' => 'Kunjungan IGD', 'icon' => 'alert', 'value' => F::n($igd), 'note' => 'tanpa pendaftaran batal'])
+  @include('admin.bpjs._kpi', ['label' => 'Median tagihan per kunjungan', 'icon' => 'money', 'value' => $median !== null ? F::rp($median) : '—', 'note' => 'rawat jalan + IGD'])
+  @include('admin.bpjs._kpi', ['label' => 'IGD lanjut rawat inap', 'icon' => 'in', 'value' => $igd ? F::pf($igdRanap, $igd).'%' : '—', 'note' => F::n($igdRanap).' dari '.F::n($igd).' kunjungan IGD'])
 </div>
 
 <div class="pl-grid">
