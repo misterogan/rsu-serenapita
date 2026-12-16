@@ -1,4 +1,19 @@
 @use('App\Support\Fmt', 'F')
+<div class="mg-h"><h2>Tagihan kasir</h2></div>
+<div class="mg-kpis">
+  @include('admin.bpjs._kpi', ['label' => 'Transaksi', 'icon' => 'users', 'value' => F::n($kasir['transaksi']), 'compare' => true, 'cur' => $kasir['transaksi'], 'base' => $kasirPrev['transaksi']])
+  @include('admin.bpjs._kpi', ['label' => 'Nilai tagihan', 'icon' => 'money', 'value' => F::rps($kasir['nilai']), 'compare' => true, 'cur' => $kasir['nilai'], 'base' => $kasirPrev['nilai']])
+  @include('admin.bpjs._kpi', ['label' => 'Dijamin penjamin', 'icon' => 'money', 'value' => F::rps($kasir['dijamin']), 'compare' => true, 'cur' => $kasir['dijamin'], 'base' => $kasirPrev['dijamin']])
+</div>
+<p class="mg-note">Sesuai menu Kasir &gt; Informasi Pasien Sudah Bayar; diskon per item umum belum termasuk.
+  @if($r->f['ruangan'] || $r->f['kelas'] || $r->f['dpjp']) Filter ruangan, kelas, dan DPJP tidak berlaku untuk tagihan kasir.@endif
+  @unless($kasirSynced) <b>Data kasir belum tersinkron.</b>@endunless</p>
+<div class="pl-grid">
+  @include('admin.bpjs._chart', ['title' => 'Nilai tagihan kasir per cara bayar', 'chart' => $charts['kasirCarabayar'], 'src' => 'pembayaran kasir SIMRS (tanggal pembayaran), tanpa pembayaran batal'])
+  @include('admin.bpjs._chart', ['title' => 'Nilai tagihan kasir per instalasi', 'chart' => $charts['kasirInstalasi'], 'src' => 'instalasi akhir; Farmasi = pembayaran tanpa pendaftaran'])
+</div>
+
+<div class="mg-h"><h2>Pelayanan</h2></div>
 <div class="mg-kpis">
   @include('admin.bpjs._kpi', ['label' => 'Kunjungan', 'icon' => 'users', 'value' => F::n($kpi['kunjungan']), 'pasien' => $kpi['kunjunganPasien'], 'compare' => true, 'cur' => $kpi['kunjungan'], 'base' => $prev['kunjungan']])
   @include('admin.bpjs._kpi', ['label' => 'Masuk rawat inap', 'icon' => 'in', 'value' => F::n($kpi['masuk']), 'pasien' => $kpi['masukPasien'], 'compare' => true, 'cur' => $kpi['masuk'], 'base' => $prev['masuk']])

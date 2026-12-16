@@ -7,6 +7,7 @@ use App\Models\Role;
 use App\Models\Setting;
 use App\Models\SimrsItemHarian;
 use App\Models\SimrsKunjungan;
+use App\Models\SimrsPembayaran;
 use App\Models\SyncLog;
 use App\Models\User;
 use App\Services\Bpjs\PelayananReport;
@@ -336,15 +337,106 @@ class PelayananDashboardTest extends TestCase
         $this->assertSame('28 Okt – 3 Nov 2026', PelayananReport::rangeLabel(Carbon::parse('2026-10-28'), Carbon::parse('2026-11-03')));
     }
 
+    // ---------------------------------------------------------------- tagihan kasir
+
+    protected function bayarRow(int $id, ?int $pid, string $tgl, array $x = []): array
+    {
+        return $x + ['pembayaranpelayanan_id' => $id, 'no_pembayaran' => 'B'.$id, 'tgl_pembayaran' => $tgl, 'pendaftaran_id' => $pid, 'penjualanresep_id' => null,
+            'carabayar_id' => 6, 'carabayar_nama' => 'BPJS', 'penjamin_id' => 1, 'total_biayatindakan' => 100000.0, 'total_biayaoa' => 50000.0, 'total_discount' => 10000.0,
+            'total_subsidiasuransi' => 140000.0, 'instalasi_akhir_id' => $pid ? 1 : null, 'instalasi_akhir' => $pid ? 'Rawat Jalan' : 'Farmasi'];
+    }
+
+    public function test_tagihan_kasir_counts_values_and_filters(): void
+    {
+        $umum = ['carabayar_id' => 5, 'carabayar_nama' => 'Umum', 'total_subsidiasuransi' => 0];
+        SimrsPembayaran::insert([
+            $this->bayarRow(1, 10, '2026-11-05 08:00:00'),
+            $this->bayarRow(2, 10, '2026-11-06 08:00:00'),                    // pendaftaran sama: tetap 1 transaksi
+            $this->bayarRow(3, 11, '2026-11-30 23:59:59', ['instalasi_akhir_id' => 3, 'instalasi_akhir' => 'Rawat Inap']),
+            $this->bayarRow(4, null, '2026-11-07 08:00:00', $umum),           // tanpa pendaftaran: dihitung per pembayaran
+            $this->bayarRow(5, null, '2026-11-08 08:00:00', $umum),
+            $this->bayarRow(6, 12, '2026-12-01 00:00:00'),                    // 1 Des: bukan November
+        ]);
+        $nov = ['periode' => 'bulanlalu'];
+        $k = fn (array $q) => $this->report($q)->kasirKpis();
+
+        $this->assertSame(['transaksi' => 4, 'nilai' => 700000.0, 'dijamin' => 420000.0], $k($nov + ['penjamin' => 'semua']));
+        $this->assertSame(['transaksi' => 2, 'nilai' => 420000.0, 'dijamin' => 420000.0], $k($nov));
+        $this->assertSame(2, $k($nov + ['penjamin' => 'umum'])['transaksi']);
+        $this->assertSame(1, $k($nov + ['penjamin' => 'semua', 'instalasi' => 3])['transaksi']);
+        $this->assertSame(1, $k([])['transaksi']);
+        $this->assertSame(['transaksi' => 0, 'nilai' => 0.0, 'dijamin' => 0.0], $k(['periode' => 'hari']));
+
+        $c = $this->report($nov + ['penjamin' => 'semua'])->ringkasan()['charts'];
+        $this->assertSame(['BPJS (2 transaksi)', 'Umum (2 transaksi)'], $c['kasirCarabayar']['labels']);
+        $this->assertEquals([420000, 280000], $c['kasirCarabayar']['datasets'][0]['data']);
+        $this->assertEqualsCanonicalizing(['Rawat Jalan (1 transaksi)', 'Farmasi (2 transaksi)', 'Rawat Inap (1 transaksi)'], $c['kasirInstalasi']['labels']);
+
+        $this->actingAs($this->bpjs)->get(route('admin.bpjs.pelayanan.tab', ['ringkasan'] + $nov))->assertOk()
+            ->assertSeeInOrder(['Tagihan kasir', 'Nilai tagihan', 'Dijamin penjamin', 'diskon per item umum belum termasuk', 'Pelayanan', 'Kunjungan'])
+            ->assertDontSee('Data kasir belum tersinkron');
+    }
+
+    public function test_belum_ada_pembayaran_kasir_list(): void
+    {
+        $this->seedVisits();
+        $klaim = fn (array $q = []) => $this->actingAs($this->bpjs)->get(route('admin.bpjs.pelayanan.tab', ['klaim'] + $q))->assertOk();
+        $klaim()->assertSee('Data kasir belum tersinkron');
+
+        $this->visit(8, '2026-12-06 08:00:00', ['status_periksa' => '4']);
+        SimrsPembayaran::insert($this->bayarRow(1, 3, '2026-12-08 11:00:00'));
+        $rows = collect($this->report()->belumBayar())->keyBy('pendaftaran_id');
+        // 2 batal, 3 sudah bayar, 5 masih dirawat, 6 Umum, 7 November
+        $this->assertSame([1, 8, 4], $rows->keys()->all());
+        $this->assertSame(['pendaftaran_id' => 4, 'instalasi' => 'Rawat Inap', 'ruangan' => 'Mawar', 'carabayar' => 'BPJS', 'tanggal' => '2026-12-10 17:00:00', 'status' => 'Pulang', 'total' => 1000000.0], $rows[4]);
+        $this->assertSame(['Belum pulang', 'Pulang'], [$rows[1]['status'], $rows[8]['status']]);
+
+        $klaim()->assertSee('Belum ada pembayaran kasir (3)')->assertSee('Rp 1.000.000');
+        $csv = $this->actingAs($this->bpjs)->get(route('admin.bpjs.pelayanan.export', 'belumbayar'))->assertOk()->streamedContent();
+        $this->assertStringContainsString('4;"Rawat Inap";Mawar;BPJS', $csv);
+        $this->assertStringContainsString('Penjamin: BPJS', $csv);
+
+        // mengikuti filter penjamin; daftar klaim lain tetap BPJS
+        $ids = fn (string $p) => array_column($this->report(['penjamin' => $p])->belumBayar(), 'pendaftaran_id');
+        $this->assertSame([6], $ids('umum'));
+        $this->assertEqualsCanonicalizing([1, 4, 6, 8], $ids('semua'));
+        $klaim(['penjamin' => 'umum'])->assertSee('Belum ada pembayaran kasir (1)')->assertSee('Cara bayar')->assertSee('<td>Umum</td>', false);
+        $klaim(['penjamin' => 'semua'])->assertSee('Belum ada pembayaran kasir (4)');
+        $this->ranap(20, '2026-12-02 08:00:00', 920, '2026-12-05 10:00:00', ['carabayar_id' => 5, 'carabayar_nama' => 'Umum', 'ada_sep' => false]);
+        foreach (['tanpaDiagnosa', 'tanpaSep', 'naikKelas', 'lama'] as $key) {
+            $this->assertSame($this->report()->klaim()[$key], $this->report(['penjamin' => 'umum'])->klaim()[$key]);
+            $this->assertNotContains(20, array_column($this->report(['penjamin' => 'semua'])->klaim()[$key], 'pendaftaran_id'));
+        }
+        $csv = $this->get(route('admin.bpjs.pelayanan.export', ['belumbayar', 'penjamin' => 'umum']))->assertOk()->streamedContent();
+        $this->assertStringContainsString('Penjamin: Umum', $csv);
+        $this->assertStringContainsString('"Cara bayar"', $csv);
+        $this->assertStringNotContainsString(';BPJS;', $csv);
+    }
+
+    public function test_sync_pembayaran_removes_cancelled_inside_the_window_only(): void
+    {
+        $empty = ['rows' => [], 'items' => [], 'estimasi' => [], 'pulang' => [], 'sep' => [], 'diag' => []];
+        SimrsPembayaran::insert([
+            $this->bayarRow(1, 10, '2026-10-20 08:00:00'),                    // di luar jendela: tetap
+            $this->bayarRow(2, 10, '2026-12-01 08:00:00'),                    // jadi is_deleted di SIMRS: tidak terbaca lagi
+            $this->bayarRow(3, 11, '2026-12-02 08:00:00'),
+        ]);
+        $this->fakeRepo($empty, [], 12, [$this->bayarRow(3, 11, '2026-12-02 08:00:00', ['total_discount' => 0.0]), $this->bayarRow(4, null, '2026-12-03 08:00:00')]);
+        $this->artisan('simrs:sync-kunjungan')->assertSuccessful();
+
+        $this->assertEqualsCanonicalizing([1, 3, 4], SimrsPembayaran::pluck('pembayaranpelayanan_id')->all());
+        $this->assertSame(0.0, SimrsPembayaran::where('pembayaranpelayanan_id', 3)->first()->total_discount);
+    }
+
     // ---------------------------------------------------------------- sync
 
-    protected function fakeRepo(?array $kunjungan, array $items = [], ?int $beds = 12): void
+    protected function fakeRepo(?array $kunjungan, array $items = [], ?int $beds = 12, array $bayar = []): void
     {
-        $this->app->instance(SimrsKunjunganRepository::class, new class($kunjungan, $items, $beds) extends SimrsKunjunganRepository
+        $this->app->instance(SimrsKunjunganRepository::class, new class($kunjungan, $items, $beds, $bayar) extends SimrsKunjunganRepository
         {
             public ?string $from = null;
 
-            public function __construct(private ?array $k, private array $i, private ?int $b) {}
+            public function __construct(private ?array $k, private array $i, private ?int $b, private array $p) {}
 
             public function configured(): bool
             {
@@ -361,6 +453,11 @@ class PelayananDashboardTest extends TestCase
             public function fetchItemHarian(string $from): array
             {
                 return array_values(array_filter($this->i, fn ($it) => $it['tanggal'] >= substr($from, 0, 10)));
+            }
+
+            public function fetchPembayaran(string $from): array
+            {
+                return array_values(array_filter($this->p, fn ($b) => $b['tgl_pembayaran'] >= $from));
             }
 
             public function tempatTidur(): ?int

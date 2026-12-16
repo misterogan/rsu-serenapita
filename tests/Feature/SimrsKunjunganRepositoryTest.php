@@ -40,6 +40,8 @@ class SimrsKunjunganRepositoryTest extends TestCase
             'obatalkes_m' => ['obatalkes_id', 'obatalkes_nama', 'groupinacbg_id'],
             'groupinacbg_m' => ['groupinacbg_id', 'groupinacbg_nama'],
             'monitorsetdiagnosa_t' => ['monitorsetdiagnosa_id', 'pasienadmisi_id', 'total', 'is_deleted'],
+            'pembayaranpelayanan_t' => ['pembayaranpelayanan_id', 'no_pembayaran', 'tgl_pembayaran', 'pendaftaran_id', 'penjualanresep_id', 'carabayar_id', 'penjamin_id',
+                'total_biayatindakan', 'total_biayaoa', 'total_discount', 'total_subsidiasuransi', 'is_deleted'],
             'kamartempattidur_m' => ['kamartempattidur_id', 'is_active', 'is_deleted'],
         ];
         foreach ($tables as $name => $cols) {
@@ -170,6 +172,25 @@ class SimrsKunjunganRepositoryTest extends TestCase
         foreach (['', '[]', '{}', 'null', 'bukan json', '{"kode":"","nama":""}', null] as $x) {
             $this->assertNull($parse($x, true));
         }
+    }
+
+    public function test_pembayaran_skips_deleted_and_sets_instalasi_akhir(): void
+    {
+        $b = fn (int $id, ?int $pid, array $x = []) => $x + ['pembayaranpelayanan_id' => $id, 'no_pembayaran' => 'B'.$id, 'tgl_pembayaran' => '2026-12-01 08:00:00',
+            'pendaftaran_id' => $pid, 'penjualanresep_id' => null, 'carabayar_id' => 6, 'penjamin_id' => 1, 'total_biayatindakan' => 100000, 'total_biayaoa' => null,
+            'total_discount' => 0, 'total_subsidiasuransi' => 100000, 'is_deleted' => 0];
+        DB::connection('simrs_ro')->table('pembayaranpelayanan_t')->insert([
+            $b(1, 1), $b(2, 2), $b(3, null, ['penjualanresep_id' => 9]),
+            $b(4, 1, ['is_deleted' => 1]),                                 // batal
+            $b(5, 1, ['tgl_pembayaran' => '2026-10-31 23:59:59']),        // sebelum jendela
+        ]);
+        $rows = collect($this->repo()->fetchPembayaran(self::FROM))->keyBy('pembayaranpelayanan_id');
+
+        $this->assertEqualsCanonicalizing([1, 2, 3], $rows->keys()->all());
+        $this->assertSame([1, 'Rawat Jalan'], [$rows[1]['instalasi_akhir_id'], $rows[1]['instalasi_akhir']]);
+        $this->assertSame([3, 'Rawat Inap'], [$rows[2]['instalasi_akhir_id'], $rows[2]['instalasi_akhir']]);
+        $this->assertSame([null, 'Farmasi'], [$rows[3]['instalasi_akhir_id'], $rows[3]['instalasi_akhir']]);
+        $this->assertSame(['BPJS', 0.0, 9], [$rows[1]['carabayar_nama'], $rows[1]['total_biayaoa'], $rows[3]['penjualanresep_id']]);
     }
 
     public function test_item_harian_grouped_per_day_and_beds(): void

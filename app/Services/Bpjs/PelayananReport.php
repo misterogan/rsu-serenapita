@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Agregasi Dasbor Pelayanan & Biaya. Hanya membaca tabel lokal simrs_kunjungan dan simrs_item_harian,
+ * Agregasi Dasbor Pelayanan & Biaya. Hanya membaca tabel lokal simrs_kunjungan, simrs_item_harian, dan simrs_pembayaran,
  * tidak pernah query ke SIMRS. Hitungan dilakukan di SQL (GROUP BY); persentil dan sensus di PHP agar sama di MySQL/SQLite.
  */
 class PelayananReport
@@ -333,6 +333,43 @@ class PelayananReport
         return round(array_sum($days) / ($beds * count($days)) * 100, 1);
     }
 
+    /** Pembayaran kasir menurut tgl_pembayaran. Hanya filter penjamin dan instalasi akhir yang berlaku. */
+    public function payments(?Carbon $from = null, ?Carbon $to = null): Builder
+    {
+        return $this->between(DB::table('simrs_pembayaran'), 'tgl_pembayaran', $from ?? $this->from, $to ?? $this->to)
+            ->when($this->f['penjamin'] === 'bpjs', fn ($q) => $q->where('carabayar_id', K::BPJS))
+            ->when($this->f['penjamin'] === 'umum', fn ($q) => $q->where('carabayar_id', K::UMUM))
+            ->when($this->f['instalasi'], fn ($q, $v) => $q->where('instalasi_akhir_id', $v));
+    }
+
+    /** Beberapa pembayaran untuk satu pendaftaran = 1 transaksi; pembayaran tanpa pendaftaran (Farmasi) dihitung per pembayaran. */
+    protected const KASIR_AGG = 'COUNT(DISTINCT pendaftaran_id) + COALESCE(SUM(CASE WHEN pendaftaran_id IS NULL THEN 1 ELSE 0 END), 0) AS transaksi,
+        COALESCE(SUM(total_biayatindakan + total_biayaoa - total_discount), 0) AS nilai, COALESCE(SUM(total_subsidiasuransi), 0) AS dijamin';
+
+    /** @return array{transaksi:int, nilai:float, dijamin:float} */
+    public function kasirKpis(?Carbon $from = null, ?Carbon $to = null): array
+    {
+        $k = $this->payments($from, $to)->selectRaw(self::KASIR_AGG)->first();
+
+        return ['transaksi' => (int) $k->transaksi, 'nilai' => (float) $k->nilai, 'dijamin' => (float) $k->dijamin];
+    }
+
+    /** Grafik batang nilai tagihan kasir per kolom nama; jumlah transaksi ikut di label. */
+    protected function kasirChart(string $col, string $color): array
+    {
+        $rows = $this->payments()->selectRaw("COALESCE($col, 'Lainnya') AS nama, ".self::KASIR_AGG)
+            ->groupByRaw("COALESCE($col, 'Lainnya')")->orderByDesc('nilai')->get();
+
+        return ['type' => 'bar', 'money' => true, 'labels' => $rows->map(fn ($r) => $r->nama.' ('.number_format((int) $r->transaksi, 0, ',', '.').' transaksi)')->all(),
+            'datasets' => [['label' => 'Nilai tagihan', 'color' => $color, 'data' => $rows->map(fn ($r) => round((float) $r->nilai))->all()]]];
+    }
+
+    /** Salah bila simrs_pembayaran masih kosong (belum pernah sync sejak fitur kasir dipasang). */
+    public static function kasirSynced(): bool
+    {
+        return DB::table('simrs_pembayaran')->exists();
+    }
+
     public function ringkasan(): array
     {
         $days = $this->days();
@@ -355,8 +392,13 @@ class PelayananReport
         return [
             'kpi' => $this->kpis($this->from, $this->periodEnd()) + ['dirawat' => $this->nowInpatient(), 'dirawatPasien' => $this->people($this->inpatientNow())],
             'prev' => $this->kpis($this->prevFrom, $this->prevTo),
+            'kasir' => $this->kasirKpis($this->from, $this->periodEnd()),
+            'kasirPrev' => $this->kasirKpis($this->prevFrom, $this->prevTo),
+            'kasirSynced' => self::kasirSynced(),
             'beds' => (int) Setting::get(SimrsSyncKunjunganCommand::BED_SETTING, 0),
             'charts' => [
+                'kasirCarabayar' => $this->kasirChart('carabayar_nama', '#16a34a'),
+                'kasirInstalasi' => $this->kasirChart('instalasi_akhir', '#2563eb'),
                 'kunjungan' => ['type' => 'line', 'labels' => $labels, 'datasets' => array_values(array_map(fn ($id, $x) => [
                     'label' => $x['nama'], 'color' => self::INSTALASI_COLORS[$id] ?? self::OTHER_COLOR, 'data' => $series($x['data']),
                 ], array_keys($byInst), $byInst))],
@@ -539,7 +581,7 @@ class PelayananReport
         ];
     }
 
-    // ---------------------------------------------------------------- kelengkapan klaim (selalu BPJS)
+    // ---------------------------------------------------------------- kelengkapan klaim (selalu BPJS, kecuali belumBayar)
 
     public function klaim(): array
     {
@@ -550,11 +592,33 @@ class PelayananReport
             'tanpaDiagnosa' => $list(fn ($q) => $q->whereNull('diag_kode')->whereNull('diag_nama')), // ketiga sumber kosong
             'tanpaSep' => $list(fn ($q) => $q->where('ada_sep', false)),
             'naikKelas' => $list(fn ($q) => $q->where('naik_kelas', true)),
+            'belumBayar' => $this->belumBayar(),
+            'kasirSynced' => self::kasirSynced(),
             'lama' => $this->base('bpjs')->whereNotNull('pasienadmisi_id')->whereNull('tgl_pulang')
                 ->where('tgl_admisi', '<', $this->today->copy()->subDays(self::LONG_STAY_DAYS)->toDateTimeString())
                 ->orderBy('tgl_admisi')->get(['pendaftaran_id', 'ruangan_ranap_nama', 'kelas_ranap_nama', 'dpjp_nama', 'tgl_admisi'])
                 ->map(fn ($r) => (array) $r + ['hari' => (int) Carbon::parse($r->tgl_admisi)->startOfDay()->diffInDays($this->today)])->all(),
         ];
+    }
+
+    /** Kunjungan tanpa admisi (tgl_pendaftaran) dan rawat inap yang sudah pulang (tgl_pulang) tanpa satu pun pembayaran kasir. Mengikuti filter penjamin; tidak termasuk batal. */
+    public function belumBayar(): array
+    {
+        return $this->base()
+            ->where(fn ($q) => $q
+                ->where(fn ($w) => $this->between($w->whereNull('pasienadmisi_id'), 'tgl_pendaftaran', $this->from, $this->to))
+                ->orWhere(fn ($w) => $this->between($w->whereNotNull('pasienadmisi_id'), 'tgl_pulang', $this->from, $this->to)))
+            ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('simrs_pembayaran')->whereColumn('simrs_pembayaran.pendaftaran_id', 'simrs_kunjungan.pendaftaran_id'))
+            ->get(['pendaftaran_id', 'pasienadmisi_id', 'instalasi_nama', 'ruangan_daftar_nama', 'ruangan_ranap_nama', 'carabayar_nama', 'tgl_pendaftaran', 'tgl_pulang', 'status_periksa', 'total'])
+            ->map(fn ($r) => [
+                'pendaftaran_id' => $r->pendaftaran_id,
+                'instalasi' => $r->pasienadmisi_id ? 'Rawat Inap' : $r->instalasi_nama,
+                'ruangan' => $r->pasienadmisi_id ? $r->ruangan_ranap_nama : $r->ruangan_daftar_nama,
+                'carabayar' => $r->carabayar_nama,
+                'tanggal' => $r->pasienadmisi_id ? $r->tgl_pulang : $r->tgl_pendaftaran,
+                'status' => $r->pasienadmisi_id || $r->status_periksa === K::STATUS_PULANG ? 'Pulang' : 'Belum pulang',
+                'total' => (float) $r->total,
+            ])->sortBy('tanggal')->values()->all();
     }
 
     // ---------------------------------------------------------------- pendukung
