@@ -1,7 +1,7 @@
 @use('App\Support\Fmt', 'F')
 <div class="mg-h"><h2>Tagihan kasir</h2></div>
 <div class="mg-kpis">
-  @include('admin.bpjs._kpi', ['label' => 'Transaksi', 'icon' => 'users', 'value' => F::n($kasir['transaksi']), 'compare' => true, 'cur' => $kasir['transaksi'], 'base' => $kasirPrev['transaksi']])
+  @include('admin.bpjs._kpi', ['label' => 'Transaksi', 'icon' => 'users', 'value' => F::n($kasir['transaksi']), 'sub' => 'dari '.F::n($kasir['pembayaran']).' nomor pembayaran', 'compare' => true, 'cur' => $kasir['transaksi'], 'base' => $kasirPrev['transaksi']])
   @include('admin.bpjs._kpi', ['label' => 'Nilai tagihan', 'icon' => 'money', 'value' => F::rps($kasir['nilai']), 'compare' => true, 'cur' => $kasir['nilai'], 'base' => $kasirPrev['nilai']])
   @include('admin.bpjs._kpi', ['label' => 'Dijamin penjamin', 'icon' => 'money', 'value' => F::rps($kasir['dijamin']), 'compare' => true, 'cur' => $kasir['dijamin'], 'base' => $kasirPrev['dijamin']])
 </div>

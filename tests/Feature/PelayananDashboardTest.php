@@ -360,12 +360,12 @@ class PelayananDashboardTest extends TestCase
         $nov = ['periode' => 'bulanlalu'];
         $k = fn (array $q) => $this->report($q)->kasirKpis();
 
-        $this->assertSame(['transaksi' => 4, 'nilai' => 700000.0, 'dijamin' => 420000.0], $k($nov + ['penjamin' => 'semua']));
-        $this->assertSame(['transaksi' => 2, 'nilai' => 420000.0, 'dijamin' => 420000.0], $k($nov));
+        $this->assertSame(['transaksi' => 4, 'pembayaran' => 5, 'nilai' => 700000.0, 'dijamin' => 420000.0], $k($nov + ['penjamin' => 'semua']));
+        $this->assertSame(['transaksi' => 2, 'pembayaran' => 3, 'nilai' => 420000.0, 'dijamin' => 420000.0], $k($nov));
         $this->assertSame(2, $k($nov + ['penjamin' => 'umum'])['transaksi']);
         $this->assertSame(1, $k($nov + ['penjamin' => 'semua', 'instalasi' => 3])['transaksi']);
         $this->assertSame(1, $k([])['transaksi']);
-        $this->assertSame(['transaksi' => 0, 'nilai' => 0.0, 'dijamin' => 0.0], $k(['periode' => 'hari']));
+        $this->assertSame(['transaksi' => 0, 'pembayaran' => 0, 'nilai' => 0.0, 'dijamin' => 0.0], $k(['periode' => 'hari']));
 
         $c = $this->report($nov + ['penjamin' => 'semua'])->ringkasan()['charts'];
         $this->assertSame(['BPJS (2 transaksi)', 'Umum (2 transaksi)'], $c['kasirCarabayar']['labels']);
@@ -373,7 +373,7 @@ class PelayananDashboardTest extends TestCase
         $this->assertEqualsCanonicalizing(['Rawat Jalan (1 transaksi)', 'Farmasi (2 transaksi)', 'Rawat Inap (1 transaksi)'], $c['kasirInstalasi']['labels']);
 
         $this->actingAs($this->bpjs)->get(route('admin.bpjs.pelayanan.tab', ['ringkasan'] + $nov))->assertOk()
-            ->assertSeeInOrder(['Tagihan kasir', 'Nilai tagihan', 'Dijamin penjamin', 'diskon per item umum belum termasuk', 'Pelayanan', 'Kunjungan'])
+            ->assertSeeInOrder(['Tagihan kasir', 'dari 3 nomor pembayaran', 'Nilai tagihan', 'Dijamin penjamin', 'diskon per item umum belum termasuk', 'Pelayanan', 'Kunjungan'])
             ->assertDontSee('Data kasir belum tersinkron');
     }
 
