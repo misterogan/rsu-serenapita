@@ -30,7 +30,7 @@ class SimrsKunjunganRepository extends SimrsBpjsRepository
         $this->prepare($db);
         $w = self::WINDOW;
 
-        $rows = $db->select("SELECT p.pendaftaran_id, p.tgl_pendaftaran, p.instalasi_id, i.instalasi_nama,
+        $rows = $db->select("SELECT p.pendaftaran_id, p.pasien_id, p.tgl_pendaftaran, p.instalasi_id, i.instalasi_nama,
                 p.ruangan_id AS ruangan_daftar_id, rd.ruangan_nama AS ruangan_daftar_nama, p.carabayar_id, cb.carabayar_nama,
                 p.pegawai_id AS dokter_id, dk.nama_pegawai AS dokter_nama, p.status_periksa,
                 a.pasienadmisi_id, a.tgl_admisi, a.tgl_pulang, a.ruangan_id AS ruangan_ranap_id, rr.ruangan_nama AS ruangan_ranap_nama,
@@ -57,15 +57,7 @@ class SimrsKunjunganRepository extends SimrsBpjsRepository
 
         $sep = $db->select("SELECT DISTINCT b.pendaftaran_id FROM bpjs_t b WHERE b.is_deleted = false AND b.pendaftaran_id IN ($w)", [$from]);
 
-        // Diagnosa utama: kasusdiagnosa berisi "utama" (tanpa beda huruf besar/kecil), kalau tidak ada pasienmorbiditas_id terkecil.
-        $diag = $db->select("SELECT x.pendaftaran_id, x.diagnosa_kode, x.diagnosa_nama FROM (
-                SELECT m.pendaftaran_id, d.diagnosa_kode, d.diagnosa_nama,
-                    ROW_NUMBER() OVER (PARTITION BY m.pendaftaran_id
-                        ORDER BY CASE WHEN LOWER(m.kasusdiagnosa) LIKE '%utama%' THEN 0 ELSE 1 END, m.pasienmorbiditas_id) AS rn
-                FROM pasienmorbiditas_t m
-                LEFT JOIN diagnosa_m d ON d.diagnosa_id = m.diagnosa_id
-                WHERE m.is_deleted = false AND m.pendaftaran_id IN ($w)
-            ) x WHERE x.rn = 1", [$from]);
+        $diag = $this->fetchDiagnosa($db, $from, $rows);
 
         $tindakan = $db->select("SELECT t.pendaftaran_id, 'tindakan' AS jenis, g.groupinacbg_nama AS kelompok, SUM(t.tarif_tindakan) AS jumlah
             FROM tindakanpelayanan_t t
@@ -99,10 +91,82 @@ class SimrsKunjunganRepository extends SimrsBpjsRepository
                 'carakeluar_nama' => $r->carakeluar_nama, 'is_meninggal' => (bool) $r->is_meninggal,
             ]])->all(),
             'sep' => collect($sep)->mapWithKeys(fn ($r) => [(int) $r->pendaftaran_id => true])->all(),
-            'diag' => collect($diag)->mapWithKeys(fn ($r) => [(int) $r->pendaftaran_id => [
-                'kode' => $r->diagnosa_kode, 'nama' => $r->diagnosa_nama,
-            ]])->all(),
+            'diag' => $diag,
         ];
+    }
+
+    /**
+     * Diagnosa utama per pendaftaran, berurutan: koreksi diagnosa, resume medis (khusus rawat inap), morbiditas.
+     * Bila satu sumber punya beberapa baris, dipakai baris terbaru yang berisi diagnosa.
+     *
+     * @return array<int, array{kode: ?string, nama: ?string, sumber: string}>
+     */
+    protected function fetchDiagnosa(Connection $db, string $from, array $rows): array
+    {
+        $w = self::WINDOW;
+        // Cocok lewat pendaftaran_id atau pasienadmisi_id; dua join biasa lebih cepat daripada satu join dengan OR.
+        $match = fn (string $cols, string $source, string $where) => "SELECT p.pendaftaran_id, $cols FROM pendaftaran_t p
+                JOIN $source ON x.pendaftaran_id = p.pendaftaran_id WHERE $where AND p.pendaftaran_id IN ($w)
+            UNION ALL SELECT p.pendaftaran_id, $cols FROM pendaftaran_t p
+                JOIN $source ON x.pasienadmisi_id = p.pasienadmisi_id WHERE $where AND p.pendaftaran_id IN ($w)";
+
+        $koreksi = $db->select('SELECT u.* FROM ('.$match('x.koreksidiagnosa_id AS urut, d.diagnosa_kode AS kode, d.diagnosa_nama AS nama',
+            '(koreksidiagnosa_t x JOIN diagnosa_m d ON d.diagnosa_id = x.diagnosa_id)',
+            'x.is_deleted = false AND x.kelompokdiagnosa_id = 2').') u ORDER BY u.urut DESC', [$from, $from]);
+        $resume = $db->select('SELECT u.* FROM ('.$match('x.resumemedisri_id AS urut, x.diag_utama AS isi', 'resumemedisri_t x',
+            'x.is_deleted = false AND x.diag_utama IS NOT NULL').') u ORDER BY u.urut DESC', [$from, $from]);
+        $morbiditas = $db->select("SELECT m.pendaftaran_id, m.diagnosa_pasien AS isi FROM pasienmorbiditas_t m
+            WHERE m.is_deleted = false AND m.kelompokdiagnosa_id = 2 AND m.diagnosa_pasien IS NOT NULL AND m.pendaftaran_id IN ($w)
+            ORDER BY m.pasienmorbiditas_id DESC", [$from]);
+
+        $ranap = [];
+        foreach ($rows as $r) {
+            if ($r->pasienadmisi_id) {
+                $ranap[(int) $r->pendaftaran_id] = true;
+            }
+        }
+        $out = [];
+        $add = function (int $pid, ?array $d, string $sumber) use (&$out) {
+            if ($d && ! isset($out[$pid])) {
+                $out[$pid] = $d + ['sumber' => $sumber];
+            }
+        };
+        foreach ($koreksi as $r) {
+            $add((int) $r->pendaftaran_id, self::diagnosa($r->kode, $r->nama), 'koreksi');
+        }
+        foreach ($resume as $r) {
+            if (isset($ranap[(int) $r->pendaftaran_id])) {
+                $add((int) $r->pendaftaran_id, self::diagnosaJson($r->isi), 'resume');
+            }
+        }
+        foreach ($morbiditas as $r) {
+            $add((int) $r->pendaftaran_id, self::diagnosaJson($r->isi, true), 'morbiditas');
+        }
+
+        return $out;
+    }
+
+    /** JSON diagnosa: objek, atau array (dipakai elemen pertama). $text: kunci "text" dipakai sebagai nama bila tidak ada kode/nama. */
+    public static function diagnosaJson(mixed $json, bool $text = false): ?array
+    {
+        $v = is_string($json) ? json_decode($json, true) : $json;
+        if (is_array($v) && array_is_list($v)) {
+            $v = $v[0] ?? null;
+        }
+        if (! is_array($v)) {
+            return null;
+        }
+
+        return self::diagnosa($v['kode'] ?? null, $v['nama'] ?? null) ?? ($text ? self::diagnosa(null, $v['text'] ?? null) : null);
+    }
+
+    /** Null bila kode dan nama sama-sama kosong. */
+    protected static function diagnosa(mixed $kode, mixed $nama): ?array
+    {
+        $clean = fn ($v) => is_scalar($v) && trim((string) $v) !== '' ? trim((string) $v) : null;
+        [$kode, $nama] = [$clean($kode), $clean($nama)];
+
+        return $kode === null && $nama === null ? null : ['kode' => $kode, 'nama' => $nama];
     }
 
     /** Rekap harian tindakan dan obat/alkes sejak $from (tanggal layanan), dikelompokkan di SQL. */

@@ -108,6 +108,7 @@ class SimrsSyncKunjunganCommand extends Command
 
             $rows[$pid] = [
                 'pendaftaran_id' => $pid,
+                'pasien_hash' => self::pasienHash($p['pasien_id'] ?? null),
                 'tgl_pendaftaran' => Carbon::parse($p['tgl_pendaftaran'])->toDateTimeString(),
                 'instalasi_id' => $int($p['instalasi_id']),
                 'instalasi_nama' => $cut($p['instalasi_nama'], 100),
@@ -117,6 +118,7 @@ class SimrsSyncKunjunganCommand extends Command
                 'carabayar_nama' => $cut($p['carabayar_nama'], 100),
                 'dokter_id' => $int($p['dokter_id']),
                 'dokter_nama' => $cut($p['dokter_nama'], 150),
+                'status_periksa' => $cut($p['status_periksa'], 20),
                 'is_batal' => in_array($int($p['status_periksa']), self::BATAL, true),
                 'pasienadmisi_id' => $admisiId,
                 'tgl_admisi' => $admisi?->toDateTimeString(),
@@ -135,6 +137,7 @@ class SimrsSyncKunjunganCommand extends Command
                 'ada_sep' => isset($data['sep'][$pid]),
                 'diag_kode' => $cut($data['diag'][$pid]['kode'] ?? null, 20),
                 'diag_nama' => $cut($data['diag'][$pid]['nama'] ?? null, 255),
+                'diag_sumber' => $data['diag'][$pid]['sumber'] ?? null,
                 'total_tindakan' => round($tindakan, 2),
                 'total_obat' => round($obat, 2),
                 'total' => $total,
@@ -147,6 +150,12 @@ class SimrsSyncKunjunganCommand extends Command
         }
 
         return $rows;
+    }
+
+    /** Penanda anonim untuk menghitung pasien unik; pasien_id, no RM, dan nama tidak disimpan. */
+    public static function pasienHash(mixed $pasienId): ?string
+    {
+        return $pasienId !== null && $pasienId !== '' ? hash('sha256', $pasienId.config('app.key')) : null;
     }
 
     /** Satu transaksi: upsert kunjungan, hapus yang hilang di dalam jendela saja, ganti item harian di dalam jendela. */

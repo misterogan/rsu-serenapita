@@ -20,7 +20,7 @@ class SimrsKunjunganRepositoryTest extends TestCase
         $db = DB::connection('simrs_ro');
 
         $tables = [
-            'pendaftaran_t' => ['pendaftaran_id', 'tgl_pendaftaran', 'instalasi_id', 'ruangan_id', 'carabayar_id', 'pegawai_id', 'status_periksa', 'pasienadmisi_id', 'is_deleted'],
+            'pendaftaran_t' => ['pendaftaran_id', 'pasien_id', 'tgl_pendaftaran', 'instalasi_id', 'ruangan_id', 'carabayar_id', 'pegawai_id', 'status_periksa', 'pasienadmisi_id', 'is_deleted'],
             'instalasi_m' => ['instalasi_id', 'instalasi_nama'],
             'ruangan_m' => ['ruangan_id', 'ruangan_nama'],
             'carabayar_m' => ['carabayar_id', 'carabayar_nama'],
@@ -30,7 +30,9 @@ class SimrsKunjunganRepositoryTest extends TestCase
             'bpjs_t' => ['bpjs_id', 'klsrawat', 'pendaftaran_id', 'is_deleted'],
             'pasienpulang_t' => ['pendaftaran_id', 'carakeluar_id', 'is_meninggal', 'is_deleted'],
             'carakeluar_m' => ['carakeluar_id', 'carakeluar_nama'],
-            'pasienmorbiditas_t' => ['pasienmorbiditas_id', 'pendaftaran_id', 'diagnosa_id', 'kasusdiagnosa', 'is_deleted'],
+            'pasienmorbiditas_t' => ['pasienmorbiditas_id', 'pendaftaran_id', 'kelompokdiagnosa_id', 'diagnosa_pasien', 'is_deleted'],
+            'koreksidiagnosa_t' => ['koreksidiagnosa_id', 'pendaftaran_id', 'pasienadmisi_id', 'kelompokdiagnosa_id', 'diagnosa_id', 'is_deleted'],
+            'resumemedisri_t' => ['resumemedisri_id', 'pendaftaran_id', 'pasienadmisi_id', 'diag_utama', 'is_deleted'],
             'diagnosa_m' => ['diagnosa_id', 'diagnosa_kode', 'diagnosa_nama'],
             'tindakanpelayanan_t' => ['pendaftaran_id', 'daftartindakan_id', 'tarif_tindakan', 'qty_tindakan', 'tgl_tindakan', 'is_deleted'],
             'daftartindakan_m' => ['daftartindakan_id', 'daftartindakan_nama', 'groupinacbg_id'],
@@ -44,7 +46,7 @@ class SimrsKunjunganRepositoryTest extends TestCase
             $db->statement('CREATE TABLE '.$name.' ('.implode(', ', $cols).')');
         }
 
-        $p = fn ($id, $tgl, $admisi = null, $x = []) => $x + ['pendaftaran_id' => $id, 'tgl_pendaftaran' => $tgl, 'instalasi_id' => 1, 'ruangan_id' => 1,
+        $p = fn ($id, $tgl, $admisi = null, $x = []) => $x + ['pendaftaran_id' => $id, 'pasien_id' => 500 + $id, 'tgl_pendaftaran' => $tgl, 'instalasi_id' => 1, 'ruangan_id' => 1,
             'carabayar_id' => 6, 'pegawai_id' => 1, 'status_periksa' => 1, 'pasienadmisi_id' => $admisi, 'is_deleted' => 0];
         $db->table('pendaftaran_t')->insert([
             $p(1, '2026-12-01 08:00:00'),
@@ -69,15 +71,7 @@ class SimrsKunjunganRepositoryTest extends TestCase
         $db->table('carakeluar_m')->insert(['carakeluar_id' => 1, 'carakeluar_nama' => 'Dipulangkan']);
         $db->table('pasienpulang_t')->insert(['pendaftaran_id' => 1, 'carakeluar_id' => 1, 'is_meninggal' => 0, 'is_deleted' => 0]);
         $db->table('diagnosa_m')->insert([
-            ['diagnosa_id' => 1, 'diagnosa_kode' => 'A', 'diagnosa_nama' => 'Utama'], ['diagnosa_id' => 2, 'diagnosa_kode' => 'B', 'diagnosa_nama' => 'Sekunder'],
-            ['diagnosa_id' => 3, 'diagnosa_kode' => 'C', 'diagnosa_nama' => 'Pertama'], ['diagnosa_id' => 4, 'diagnosa_kode' => 'D', 'diagnosa_nama' => 'Kedua'],
-        ]);
-        $db->table('pasienmorbiditas_t')->insert([
-            ['pasienmorbiditas_id' => 10, 'pendaftaran_id' => 1, 'diagnosa_id' => 2, 'kasusdiagnosa' => 'Sekunder', 'is_deleted' => 0],
-            ['pasienmorbiditas_id' => 11, 'pendaftaran_id' => 1, 'diagnosa_id' => 1, 'kasusdiagnosa' => 'Diagnosa UTAMA', 'is_deleted' => 0],
-            ['pasienmorbiditas_id' => 4, 'pendaftaran_id' => 2, 'diagnosa_id' => 1, 'kasusdiagnosa' => 'Utama', 'is_deleted' => 1], // dihapus
-            ['pasienmorbiditas_id' => 5, 'pendaftaran_id' => 2, 'diagnosa_id' => 3, 'kasusdiagnosa' => 'Sekunder', 'is_deleted' => 0],
-            ['pasienmorbiditas_id' => 6, 'pendaftaran_id' => 2, 'diagnosa_id' => 4, 'kasusdiagnosa' => null, 'is_deleted' => 0],
+            ['diagnosa_id' => 1, 'diagnosa_kode' => 'A', 'diagnosa_nama' => 'Lama'], ['diagnosa_id' => 2, 'diagnosa_kode' => 'B', 'diagnosa_nama' => 'Terbaru'],
         ]);
         $db->table('groupinacbg_m')->insert(['groupinacbg_id' => 1, 'groupinacbg_nama' => 'Kamar']);
         $db->table('daftartindakan_m')->insert(['daftartindakan_id' => 1, 'daftartindakan_nama' => 'Visite', 'groupinacbg_id' => 1]);
@@ -122,13 +116,60 @@ class SimrsKunjunganRepositoryTest extends TestCase
         $this->assertSame('2', (string) $rows[2]['hak_kelas']);
         $this->assertNull($rows[5]['pasienadmisi_id']);                 // admisi status_ranap 453 diabaikan
 
-        $this->assertSame('A', $d['diag'][1]['kode']);                  // kasusdiagnosa "utama"
-        $this->assertSame('C', $d['diag'][2]['kode']);                  // tanpa "utama": id terkecil yang tidak dihapus
+        $this->assertSame(501, (int) $rows[1]['pasien_id']);
+        $this->assertSame([], $d['diag']);                              // ketiga sumber kosong
         $this->assertSame([1 => true], $d['sep']);
         $this->assertSame('Dipulangkan', $d['pulang'][1]['carakeluar_nama']);
         $this->assertSame([20 => 8000000.0], $d['estimasi']);           // baris terbaru, bukan MAX
         $tindakan = collect($d['items'])->where('pendaftaran_id', 2)->where('jenis', 'tindakan')->first();
         $this->assertSame(350000.0, $tindakan['jumlah']);               // semua tindakan pasien dalam jendela, kecuali yang dihapus
+    }
+
+    protected function insert(string $table, array $x): void
+    {
+        DB::connection('simrs_ro')->table($table)->insert($x + ['pendaftaran_id' => null, 'is_deleted' => 0]
+            + ($table === 'pasienmorbiditas_t' ? [] : ['pasienadmisi_id' => null]) + ($table === 'resumemedisri_t' ? [] : ['kelompokdiagnosa_id' => 2]));
+    }
+
+    public function test_diagnosa_priority_koreksi_resume_morbiditas(): void
+    {
+        $diag = fn () => $this->repo()->fetchKunjungan(self::FROM)['diag'];
+        $set = fn (?string $kode, ?string $nama, string $sumber) => ['kode' => $kode, 'nama' => $nama, 'sumber' => $sumber];
+
+        // c. morbiditas: hanya kelompok 2 yang tidak dihapus; array dan kunci "text"
+        $this->insert('pasienmorbiditas_t', ['pasienmorbiditas_id' => 1, 'pendaftaran_id' => 1, 'diagnosa_pasien' => '{"text":"Demam tanpa sebab"}']);
+        $this->insert('pasienmorbiditas_t', ['pasienmorbiditas_id' => 2, 'pendaftaran_id' => 1, 'kelompokdiagnosa_id' => 3, 'diagnosa_pasien' => '{"kode":"X1","nama":"Sekunder"}']);
+        $this->insert('pasienmorbiditas_t', ['pasienmorbiditas_id' => 3, 'pendaftaran_id' => 1, 'diagnosa_pasien' => '{"kode":"X2","nama":"Dihapus"}', 'is_deleted' => 1]);
+        $this->insert('pasienmorbiditas_t', ['pasienmorbiditas_id' => 4, 'pendaftaran_id' => 2, 'diagnosa_pasien' => '[{"kode":"M1","nama":"Morbiditas"}]']);
+        $this->assertEquals([1 => $set(null, 'Demam tanpa sebab', 'morbiditas'), 2 => $set('M1', 'Morbiditas', 'morbiditas')], $diag());
+
+        // b. resume medis: khusus rawat inap, cocok lewat admisi; array dipakai elemen pertama; yang kosong dilewati
+        $this->insert('resumemedisri_t', ['resumemedisri_id' => 1, 'pasienadmisi_id' => 20, 'diag_utama' => '[{"kode":"R1","nama":"Resume"},{"kode":"R2","nama":"Kedua"}]']);
+        $this->insert('resumemedisri_t', ['resumemedisri_id' => 2, 'pasienadmisi_id' => 20, 'diag_utama' => '[]']);
+        $this->insert('resumemedisri_t', ['resumemedisri_id' => 3, 'pendaftaran_id' => 1, 'diag_utama' => '{"kode":"R9","nama":"Bukan rawat inap"}']);
+        $d = $diag();
+        $this->assertEquals($set('R1', 'Resume', 'resume'), $d[2]);
+        $this->assertSame('morbiditas', $d[1]['sumber']);
+
+        // a. koreksi: id terbesar, cocok lewat pendaftaran atau admisi
+        $this->insert('koreksidiagnosa_t', ['koreksidiagnosa_id' => 1, 'pendaftaran_id' => 2, 'diagnosa_id' => 1]);
+        $this->insert('koreksidiagnosa_t', ['koreksidiagnosa_id' => 2, 'pasienadmisi_id' => 20, 'diagnosa_id' => 2]);
+        $this->insert('koreksidiagnosa_t', ['koreksidiagnosa_id' => 3, 'pendaftaran_id' => 2, 'diagnosa_id' => 1, 'kelompokdiagnosa_id' => 3]);
+        $this->insert('koreksidiagnosa_t', ['koreksidiagnosa_id' => 4, 'pendaftaran_id' => 2, 'diagnosa_id' => 1, 'is_deleted' => 1]);
+        $this->assertEquals($set('B', 'Terbaru', 'koreksi'), $diag()[2]);
+    }
+
+    public function test_diagnosa_json_object_array_and_invalid(): void
+    {
+        $parse = SimrsKunjunganRepository::diagnosaJson(...);
+        $this->assertSame(['kode' => 'J18', 'nama' => 'Pneumonia'], $parse('{"kode":" J18 ","nama":"Pneumonia"}'));
+        $this->assertSame(['kode' => 'J18', 'nama' => 'Pneumonia'], $parse('[{"kode":"J18","nama":"Pneumonia"},{"kode":"I10","nama":"Hipertensi"}]'));
+        $this->assertSame(['kode' => null, 'nama' => 'Batuk'], $parse('{"text":"Batuk"}', true));
+        $this->assertSame(['kode' => 'J18', 'nama' => null], $parse('{"kode":"J18","text":"Batuk"}', true));
+        $this->assertNull($parse('{"text":"Batuk"}'));
+        foreach (['', '[]', '{}', 'null', 'bukan json', '{"kode":"","nama":""}', null] as $x) {
+            $this->assertNull($parse($x, true));
+        }
     }
 
     public function test_item_harian_grouped_per_day_and_beds(): void

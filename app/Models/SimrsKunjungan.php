@@ -12,12 +12,16 @@ class SimrsKunjungan extends Model
     public const RJ = 1;
     public const IGD = 2;
     public const RI = 3;
+    /** pendaftaran_t.status_periksa = Pulang. */
+    public const STATUS_PULANG = '4';
 
     protected $table = 'simrs_kunjungan';
 
     public $timestamps = false;
 
     protected $guarded = ['id'];
+
+    protected $hidden = ['pasien_hash'];
 
     protected function casts(): array
     {

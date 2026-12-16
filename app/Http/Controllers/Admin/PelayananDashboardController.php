@@ -22,10 +22,10 @@ class PelayananDashboardController extends Controller
 
     /** Kolom CSV per laporan: [judul, kolom => label]. */
     public const EXPORTS = [
-        'pulang' => ['Pasien pulang rawat inap', ['pendaftaran_id' => 'ID pendaftaran', 'tgl_pulang' => 'Tanggal pulang', 'ruangan_ranap_nama' => 'Ruangan',
-            'kelas_ranap_nama' => 'Kelas', 'dpjp_nama' => 'DPJP', 'diag_kode' => 'Kode diagnosa', 'diag_nama' => 'Diagnosa', 'lama_rawat_hari' => 'Lama rawat (hari)',
+        'pulang' => ['Daftar pulang rawat inap', ['pendaftaran_id' => 'ID pendaftaran', 'tgl_pulang' => 'Tanggal pulang', 'ruangan_ranap_nama' => 'Ruangan',
+            'kelas_ranap_nama' => 'Kelas', 'dpjp_nama' => 'DPJP', 'diag_kode' => 'Kode diagnosa', 'diag_nama' => 'Diagnosa', 'diag_sumber' => 'Sumber diagnosa', 'lama_rawat_hari' => 'Lama rawat (hari)',
             'total' => 'Tagihan', 'status_tier' => 'Status', 'carabayar_nama' => 'Penjamin', 'carakeluar_nama' => 'Cara keluar']],
-        'diagnosa' => ['Top diagnosa utama pasien pulang', ['kode' => 'Kode', 'nama' => 'Diagnosa', 'jumlah' => 'Jumlah', 'rata_tagihan' => 'Rata-rata tagihan', 'rata_lama' => 'Rata-rata lama rawat']],
+        'diagnosa' => ['Top diagnosa utama pulang rawat inap', ['kode' => 'Kode', 'nama' => 'Diagnosa', 'jumlah' => 'Jumlah', 'rata_tagihan' => 'Rata-rata tagihan', 'rata_lama' => 'Rata-rata lama rawat']],
         'poli' => ['Kunjungan rawat jalan & IGD per poli', ['poli' => 'Poli/ruangan', 'kunjungan' => 'Kunjungan', 'median' => 'Median tagihan', 'p90' => 'P90 tagihan']],
         'klaim' => ['Kelengkapan data klaim BPJS', ['masalah' => 'Masalah', 'pendaftaran_id' => 'ID pendaftaran', 'ruangan_ranap_nama' => 'Ruangan',
             'kelas_ranap_nama' => 'Kelas', 'hak_kelas' => 'Hak kelas', 'tgl_pulang' => 'Tanggal pulang']],

@@ -1,7 +1,7 @@
 @use('App\Support\Fmt', 'F')
 <div class="pl-grid">
-  @include('admin.bpjs._chart', ['title' => 'Tagihan per kelompok INA-CBG', 'chart' => $charts['kelompok'], 'src' => 'rincian tagihan pasien pulang dalam periode', 'tall' => true])
-  @include('admin.bpjs._chart', ['title' => 'Rata-rata tagihan per pasien pulang per minggu', 'chart' => $charts['mingguan'], 'src' => 'pasien pulang, dikelompokkan per minggu (Senin) tanggal pulang'])
+  @include('admin.bpjs._chart', ['title' => 'Tagihan per kelompok INA-CBG', 'chart' => $charts['kelompok'], 'src' => 'rincian tagihan pulang rawat inap dalam periode', 'tall' => true])
+  @include('admin.bpjs._chart', ['title' => 'Rata-rata tagihan per kunjungan pulang rawat inap per minggu', 'chart' => $charts['mingguan'], 'src' => 'pulang rawat inap, dikelompokkan per minggu (Senin) tanggal pulang'])
 </div>
 
 <div class="pl-grid">
@@ -16,8 +16,8 @@
     </tbody></table>
   </div>
   <div class="card mg-card">
-    <div class="mg-h"><h2>Sebaran tagihan pasien pulang per kelas</h2></div>
-    <table class="mg-tbl"><thead><tr><th>Kelas</th><th class="r">Pasien</th><th class="r">Median</th><th class="r">P75</th><th class="r">P90</th></tr></thead><tbody>
+    <div class="mg-h"><h2>Sebaran tagihan pulang rawat inap per kelas</h2></div>
+    <table class="mg-tbl"><thead><tr><th>Kelas</th><th class="r">Kunjungan</th><th class="r">Median</th><th class="r">P75</th><th class="r">P90</th></tr></thead><tbody>
     @forelse($kelas as $k)
       <tr><td>{{ $k['kelas'] }}</td><td class="r">{{ F::n($k['jumlah']) }}</td><td class="r">{{ F::rp($k['median']) }}</td><td class="r">{{ F::rp($k['p75']) }}</td><td class="r">{{ F::rp($k['p90']) }}</td></tr>
     @empty
