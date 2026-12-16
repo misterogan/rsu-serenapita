@@ -2,7 +2,9 @@
 
 namespace App\Services\Bpjs;
 
+use App\Models\SimrsKunjungan;
 use Illuminate\Database\Connection;
+use Illuminate\Support\Carbon;
 use Throwable;
 
 /**
@@ -205,6 +207,52 @@ class SimrsKunjunganRepository extends SimrsBpjsRepository
             'groupinacbg_nama' => $r->groupinacbg_nama !== null ? mb_substr((string) $r->groupinacbg_nama, 0, 120) : null,
             'qty' => round((float) $r->qty, 2), 'nilai' => round((float) $r->nilai, 2),
         ], array_merge($tindakan, $obat));
+    }
+
+    /**
+     * Pembayaran kasir sejak $from (tgl_pembayaran), tanpa yang batal (is_deleted). Dasar: menu Kasir > Informasi Pasien Sudah Bayar.
+     *
+     * @return list<array> baris simrs_pembayaran tanpa synced_at
+     */
+    public function fetchPembayaran(string $from): array
+    {
+        $db = $this->db();
+        $this->prepare($db);
+        $rows = $db->select('SELECT b.pembayaranpelayanan_id, b.no_pembayaran, b.tgl_pembayaran, b.pendaftaran_id, b.penjualanresep_id,
+                b.carabayar_id, cb.carabayar_nama, b.penjamin_id, b.total_biayatindakan, b.total_biayaoa, b.total_discount, b.total_subsidiasuransi,
+                p.pasienadmisi_id, p.instalasi_id, i.instalasi_nama
+            FROM pembayaranpelayanan_t b
+            LEFT JOIN pendaftaran_t p ON p.pendaftaran_id = b.pendaftaran_id
+            LEFT JOIN instalasi_m i   ON i.instalasi_id = p.instalasi_id
+            LEFT JOIN carabayar_m cb  ON cb.carabayar_id = b.carabayar_id
+            WHERE b.is_deleted = false AND b.tgl_pembayaran >= ?', [$from]);
+        $int = fn ($v) => $v !== null && $v !== '' ? (int) $v : null;
+        $cut = fn ($v, int $n) => $v !== null && $v !== '' ? mb_substr((string) $v, 0, $n) : null;
+
+        return array_map(function ($r) use ($int, $cut) {
+            [$instId, $inst] = match (true) {
+                $int($r->pendaftaran_id) === null => [null, 'Farmasi'],
+                (bool) $int($r->pasienadmisi_id) => [SimrsKunjungan::RI, 'Rawat Inap'],
+                default => [$int($r->instalasi_id), $cut($r->instalasi_nama, 100)],
+            };
+
+            return [
+                'pembayaranpelayanan_id' => (int) $r->pembayaranpelayanan_id,
+                'no_pembayaran' => $cut($r->no_pembayaran, 60),
+                'tgl_pembayaran' => Carbon::parse($r->tgl_pembayaran)->toDateTimeString(),
+                'pendaftaran_id' => $int($r->pendaftaran_id),
+                'penjualanresep_id' => $int($r->penjualanresep_id),
+                'carabayar_id' => $int($r->carabayar_id),
+                'carabayar_nama' => $cut($r->carabayar_nama, 100),
+                'penjamin_id' => $int($r->penjamin_id),
+                'total_biayatindakan' => round((float) $r->total_biayatindakan, 2),
+                'total_biayaoa' => round((float) $r->total_biayaoa, 2),
+                'total_discount' => round((float) $r->total_discount, 2),
+                'total_subsidiasuransi' => round((float) $r->total_subsidiasuransi, 2),
+                'instalasi_akhir_id' => $instId,
+                'instalasi_akhir' => $inst,
+            ];
+        }, $rows);
     }
 
     /** Jumlah tempat tidur aktif dan tidak dihapus. Null bila tabel/kolom tidak bisa dibaca (BOR lalu ditampilkan "—"). */

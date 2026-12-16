@@ -6,6 +6,7 @@ use App\Models\BpjsTierSetting;
 use App\Models\Setting;
 use App\Models\SimrsItemHarian;
 use App\Models\SimrsKunjungan;
+use App\Models\SimrsPembayaran;
 use App\Models\SyncLog;
 use App\Services\Bpjs\BpjsStatus;
 use App\Services\Bpjs\SimrsKunjunganRepository;
@@ -16,7 +17,8 @@ use Illuminate\Support\Facades\DB;
 use Throwable;
 
 /**
- * Salin kunjungan, tagihan, dan item harian dari SIMRS (hanya SELECT) ke tabel lokal simrs_kunjungan dan simrs_item_harian.
+ * Salin kunjungan, tagihan, item harian, dan pembayaran kasir dari SIMRS (hanya SELECT) ke tabel lokal
+ * simrs_kunjungan, simrs_item_harian, dan simrs_pembayaran.
  * Biasa: jendela sejak awal bulan lalu + admisi yang belum pulang. --full: sejak 2026-11-01.
  * Bila gagal, data lokal tidak disentuh. Penghapusan hanya di dalam jendela sync.
  */
@@ -44,7 +46,8 @@ class SimrsSyncKunjunganCommand extends Command
         try {
             $rows = $this->build($repo->fetchKunjungan($fromStr), $now);
             $items = $repo->fetchItemHarian($fromStr);
-            $this->store($rows, $items, $from);
+            $bayar = $repo->fetchPembayaran($fromStr);
+            $this->store($rows, $items, $bayar, $from, $now);
         } catch (Throwable $e) {
             $this->log(false, 'gagal, data lama dipertahankan. '.$e->getMessage());
             $this->error('Sinkron kunjungan gagal: '.mb_substr($e->getMessage(), 0, 300));
@@ -56,7 +59,7 @@ class SimrsSyncKunjunganCommand extends Command
             Setting::put(self::BED_SETTING, $beds);
         }
         Cache::forever(self::CACHE_KEY, $now->toIso8601String());
-        $msg = count($rows).' pendaftaran dan '.count($items).' item harian sejak '.$from->toDateString().' diperbarui';
+        $msg = count($rows).' pendaftaran, '.count($items).' item harian, dan '.count($bayar).' pembayaran kasir sejak '.$from->toDateString().' diperbarui';
         $this->log(true, $msg);
         $this->info($msg.'.');
 
@@ -158,10 +161,13 @@ class SimrsSyncKunjunganCommand extends Command
         return $pasienId !== null && $pasienId !== '' ? hash('sha256', $pasienId.config('app.key')) : null;
     }
 
-    /** Satu transaksi: upsert kunjungan, hapus yang hilang di dalam jendela saja, ganti item harian di dalam jendela. */
-    protected function store(array $rows, array $items, Carbon $from): void
+    /**
+     * Satu transaksi: upsert kunjungan, hapus yang hilang di dalam jendela saja, ganti item harian di dalam jendela.
+     * Pembayaran: sama dengan kunjungan, jadi yang dibatalkan (is_deleted) di SIMRS ikut terhapus.
+     */
+    protected function store(array $rows, array $items, array $bayar, Carbon $from, Carbon $now): void
     {
-        DB::transaction(function () use ($rows, $items, $from) {
+        DB::transaction(function () use ($rows, $items, $bayar, $from, $now) {
             $update = $rows ? array_values(array_diff(array_keys(reset($rows)), ['pendaftaran_id'])) : [];
             foreach (array_chunk(array_values($rows), 200) as $chunk) {
                 SimrsKunjungan::upsert($chunk, ['pendaftaran_id'], $update);
@@ -175,6 +181,15 @@ class SimrsSyncKunjunganCommand extends Command
             foreach (array_chunk($items, 500) as $chunk) {
                 SimrsItemHarian::insert($chunk);
             }
+
+            $bayar = array_map(fn ($b) => $b + ['synced_at' => $now->toDateTimeString()], $bayar);
+            foreach (array_chunk($bayar, 500) as $chunk) {
+                SimrsPembayaran::upsert($chunk, ['pembayaranpelayanan_id']);
+            }
+            $ids = array_column($bayar, 'pembayaranpelayanan_id');
+            SimrsPembayaran::where('tgl_pembayaran', '>=', $from->toDateTimeString())
+                ->when($ids, fn ($q) => $q->whereNotIn('pembayaranpelayanan_id', $ids))
+                ->delete();
         });
     }
 

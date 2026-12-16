@@ -52,10 +52,19 @@ Unique (tanggal, carabayar_id, instalasi_id, jenis, item_id); kolom item_nama, g
 - Obat: obatalkespasien_t (is_deleted = false), tanggal = tglpelayanan::date, item = obatalkes_m.obatalkes_nama, qty = qty_oa, nilai = hargajual_oa.
 - carabayar_id dan instalasi_id diambil dari pendaftaran_t pemiliknya.
 
+### Tabel `simrs_pembayaran` (dasar penagihan, 1 baris per pembayaran kasir, TANPA nama/no RM)
+Sumber pembayaranpelayanan_t, hanya is_deleted = false, jendela tgl_pembayaran >= awal bulan lalu (`--full`: sejak 2026-11-01).
+Baris yang dibatalkan di SIMRS dihapus juga di lokal. Cocok dengan menu Kasir > Informasi Pasien Sudah Bayar.
+- instalasi_akhir: 'Rawat Inap' bila pendaftaran punya pasienadmisi_id; 'Farmasi' bila pendaftaran_id null; selain itu instalasi pendaftaran.
+  instalasi_akhir_id (3 = Rawat Inap, null = Farmasi) dipakai untuk filter instalasi.
+- Transaksi = COUNT(DISTINCT pendaftaran_id) + pembayaran tanpa pendaftaran. Nilai = total_biayatindakan + total_biayaoa - total_discount.
+  Dijamin = total_subsidiasuransi. Diskon per item umum belum termasuk.
+
 ## Halaman: tab (lazy load per tab, pola section() yang sudah ada)
 
 1. **Ringkasan**
-   - KPI: Kunjungan (bukan batal), Pasien masuk rawat inap, Pasien pulang rawat inap, Sedang dirawat (sekarang),
+   - Utama: Tagihan kasir (transaksi, nilai tagihan, dijamin penjamin) menurut tgl_pembayaran; batang per cara bayar dan per instalasi_akhir.
+   - Pelayanan, KPI: Kunjungan (bukan batal), Pasien masuk rawat inap, Pasien pulang rawat inap, Sedang dirawat (sekarang),
      Rata-rata lama rawat (pasien pulang), Total tagihan pasien pulang, Rata-rata tagihan per pasien pulang,
      Meninggal, BOR periode (hari rawat ÷ (jumlah tempat tidur × jumlah hari); tempat tidur = kamartempattidur_m aktif dan tidak dihapus, disinkron sebagai angka).
    - Grafik garis: kunjungan per hari per instalasi.
@@ -87,6 +96,7 @@ Unique (tanggal, carabayar_id, instalasi_id, jenis, item_id); kolom item_nama, g
 6. **Kelengkapan Data Klaim** (hanya BPJS, pasien pulang dalam periode)
    - Jumlah dan daftar (pendaftaran_id, ruangan, tgl pulang): tanpa diagnosa, tanpa SEP, naik kelas.
    - Pasien dirawat lebih dari 30 hari yang belum pulang.
+   - Belum ada pembayaran kasir: kunjungan tanpa admisi (tgl_pendaftaran) dan rawat inap pulang (tgl_pulang) tanpa baris di simrs_pembayaran.
 
 ## Tampilan
 - Gunakan library grafik yang sudah ada di repo. Kalau belum ada, pakai Chart.js versi stabil yang DISIMPAN LOKAL di public/vendor
