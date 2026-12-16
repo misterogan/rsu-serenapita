@@ -380,7 +380,7 @@ class PelayananDashboardTest extends TestCase
     public function test_belum_ada_pembayaran_kasir_list(): void
     {
         $this->seedVisits();
-        $klaim = fn () => $this->actingAs($this->bpjs)->get(route('admin.bpjs.pelayanan.tab', 'klaim'))->assertOk();
+        $klaim = fn (array $q = []) => $this->actingAs($this->bpjs)->get(route('admin.bpjs.pelayanan.tab', ['klaim'] + $q))->assertOk();
         $klaim()->assertSee('Data kasir belum tersinkron');
 
         $this->visit(8, '2026-12-06 08:00:00', ['status_periksa' => '4']);
@@ -388,12 +388,29 @@ class PelayananDashboardTest extends TestCase
         $rows = collect($this->report()->belumBayar())->keyBy('pendaftaran_id');
         // 2 batal, 3 sudah bayar, 5 masih dirawat, 6 Umum, 7 November
         $this->assertSame([1, 8, 4], $rows->keys()->all());
-        $this->assertSame(['pendaftaran_id' => 4, 'instalasi' => 'Rawat Inap', 'ruangan' => 'Mawar', 'tanggal' => '2026-12-10 17:00:00', 'status' => 'Pulang', 'total' => 1000000.0], $rows[4]);
+        $this->assertSame(['pendaftaran_id' => 4, 'instalasi' => 'Rawat Inap', 'ruangan' => 'Mawar', 'carabayar' => 'BPJS', 'tanggal' => '2026-12-10 17:00:00', 'status' => 'Pulang', 'total' => 1000000.0], $rows[4]);
         $this->assertSame(['Belum pulang', 'Pulang'], [$rows[1]['status'], $rows[8]['status']]);
 
         $klaim()->assertSee('Belum ada pembayaran kasir (3)')->assertSee('Rp 1.000.000');
         $csv = $this->actingAs($this->bpjs)->get(route('admin.bpjs.pelayanan.export', 'belumbayar'))->assertOk()->streamedContent();
-        $this->assertStringContainsString('4;"Rawat Inap";Mawar', $csv);
+        $this->assertStringContainsString('4;"Rawat Inap";Mawar;BPJS', $csv);
+        $this->assertStringContainsString('Penjamin: BPJS', $csv);
+
+        // mengikuti filter penjamin; daftar klaim lain tetap BPJS
+        $ids = fn (string $p) => array_column($this->report(['penjamin' => $p])->belumBayar(), 'pendaftaran_id');
+        $this->assertSame([6], $ids('umum'));
+        $this->assertEqualsCanonicalizing([1, 4, 6, 8], $ids('semua'));
+        $klaim(['penjamin' => 'umum'])->assertSee('Belum ada pembayaran kasir (1)')->assertSee('Cara bayar')->assertSee('<td>Umum</td>', false);
+        $klaim(['penjamin' => 'semua'])->assertSee('Belum ada pembayaran kasir (4)');
+        $this->ranap(20, '2026-12-02 08:00:00', 920, '2026-12-05 10:00:00', ['carabayar_id' => 5, 'carabayar_nama' => 'Umum', 'ada_sep' => false]);
+        foreach (['tanpaDiagnosa', 'tanpaSep', 'naikKelas', 'lama'] as $key) {
+            $this->assertSame($this->report()->klaim()[$key], $this->report(['penjamin' => 'umum'])->klaim()[$key]);
+            $this->assertNotContains(20, array_column($this->report(['penjamin' => 'semua'])->klaim()[$key], 'pendaftaran_id'));
+        }
+        $csv = $this->get(route('admin.bpjs.pelayanan.export', ['belumbayar', 'penjamin' => 'umum']))->assertOk()->streamedContent();
+        $this->assertStringContainsString('Penjamin: Umum', $csv);
+        $this->assertStringContainsString('"Cara bayar"', $csv);
+        $this->assertStringNotContainsString(';BPJS;', $csv);
     }
 
     public function test_sync_pembayaran_removes_cancelled_inside_the_window_only(): void

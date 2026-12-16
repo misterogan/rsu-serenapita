@@ -581,7 +581,7 @@ class PelayananReport
         ];
     }
 
-    // ---------------------------------------------------------------- kelengkapan klaim (selalu BPJS)
+    // ---------------------------------------------------------------- kelengkapan klaim (selalu BPJS, kecuali belumBayar)
 
     public function klaim(): array
     {
@@ -601,19 +601,20 @@ class PelayananReport
         ];
     }
 
-    /** Kunjungan tanpa admisi (tgl_pendaftaran) dan rawat inap yang sudah pulang (tgl_pulang) tanpa satu pun pembayaran kasir. Tidak termasuk batal. */
+    /** Kunjungan tanpa admisi (tgl_pendaftaran) dan rawat inap yang sudah pulang (tgl_pulang) tanpa satu pun pembayaran kasir. Mengikuti filter penjamin; tidak termasuk batal. */
     public function belumBayar(): array
     {
-        return $this->base('bpjs')
+        return $this->base()
             ->where(fn ($q) => $q
                 ->where(fn ($w) => $this->between($w->whereNull('pasienadmisi_id'), 'tgl_pendaftaran', $this->from, $this->to))
                 ->orWhere(fn ($w) => $this->between($w->whereNotNull('pasienadmisi_id'), 'tgl_pulang', $this->from, $this->to)))
             ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('simrs_pembayaran')->whereColumn('simrs_pembayaran.pendaftaran_id', 'simrs_kunjungan.pendaftaran_id'))
-            ->get(['pendaftaran_id', 'pasienadmisi_id', 'instalasi_nama', 'ruangan_daftar_nama', 'ruangan_ranap_nama', 'tgl_pendaftaran', 'tgl_pulang', 'status_periksa', 'total'])
+            ->get(['pendaftaran_id', 'pasienadmisi_id', 'instalasi_nama', 'ruangan_daftar_nama', 'ruangan_ranap_nama', 'carabayar_nama', 'tgl_pendaftaran', 'tgl_pulang', 'status_periksa', 'total'])
             ->map(fn ($r) => [
                 'pendaftaran_id' => $r->pendaftaran_id,
                 'instalasi' => $r->pasienadmisi_id ? 'Rawat Inap' : $r->instalasi_nama,
                 'ruangan' => $r->pasienadmisi_id ? $r->ruangan_ranap_nama : $r->ruangan_daftar_nama,
+                'carabayar' => $r->carabayar_nama,
                 'tanggal' => $r->pasienadmisi_id ? $r->tgl_pulang : $r->tgl_pendaftaran,
                 'status' => $r->pasienadmisi_id || $r->status_periksa === K::STATUS_PULANG ? 'Pulang' : 'Belum pulang',
                 'total' => (float) $r->total,

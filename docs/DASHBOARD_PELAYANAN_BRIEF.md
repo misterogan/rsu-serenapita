@@ -93,10 +93,10 @@ Baris yang dibatalkan di SIMRS dihapus juga di lokal. Cocok dengan menu Kasir > 
 
 5. **Monitoring Tier** (fitur yang sudah ada: pasien sedang dirawat vs tier, tanpa perubahan logika)
 
-6. **Kelengkapan Data Klaim** (hanya BPJS, pasien pulang dalam periode)
+6. **Kelengkapan Data Klaim** (hanya BPJS, pasien pulang dalam periode; kecuali daftar pembayaran kasir)
    - Jumlah dan daftar (pendaftaran_id, ruangan, tgl pulang): tanpa diagnosa, tanpa SEP, naik kelas.
    - Pasien dirawat lebih dari 30 hari yang belum pulang.
-   - Belum ada pembayaran kasir: kunjungan tanpa admisi (tgl_pendaftaran) dan rawat inap pulang (tgl_pulang) tanpa baris di simrs_pembayaran.
+   - Belum ada pembayaran kasir: kunjungan tanpa admisi (tgl_pendaftaran) dan rawat inap pulang (tgl_pulang) tanpa baris di simrs_pembayaran. Mengikuti filter penjamin global; ada kolom cara bayar.
 
 ## Tampilan
 - Gunakan library grafik yang sudah ada di repo. Kalau belum ada, pakai Chart.js versi stabil yang DISIMPAN LOKAL di public/vendor

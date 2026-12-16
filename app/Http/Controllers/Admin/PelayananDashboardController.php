@@ -29,8 +29,8 @@ class PelayananDashboardController extends Controller
         'poli' => ['Kunjungan rawat jalan & IGD per poli', ['poli' => 'Poli/ruangan', 'kunjungan' => 'Kunjungan', 'median' => 'Median tagihan', 'p90' => 'P90 tagihan']],
         'klaim' => ['Kelengkapan data klaim BPJS', ['masalah' => 'Masalah', 'pendaftaran_id' => 'ID pendaftaran', 'ruangan_ranap_nama' => 'Ruangan',
             'kelas_ranap_nama' => 'Kelas', 'hak_kelas' => 'Hak kelas', 'tgl_pulang' => 'Tanggal pulang']],
-        'belumbayar' => ['Belum ada pembayaran kasir (BPJS)', ['pendaftaran_id' => 'ID pendaftaran', 'instalasi' => 'Instalasi', 'ruangan' => 'Ruangan',
-            'tanggal' => 'Tanggal daftar/pulang', 'status' => 'Status', 'total' => 'Tagihan berjalan']],
+        'belumbayar' => ['Belum ada pembayaran kasir', ['pendaftaran_id' => 'ID pendaftaran', 'instalasi' => 'Instalasi', 'ruangan' => 'Ruangan',
+            'carabayar' => 'Cara bayar', 'tanggal' => 'Tanggal daftar/pulang', 'status' => 'Status', 'total' => 'Tagihan berjalan']],
         'stok' => ['Stok obat dan alkes', ['ruangan_nama' => 'Ruangan', 'kode' => 'Kode', 'nama' => 'Nama', 'jenis' => 'Jenis', 'stok' => 'Stok', 'satuan' => 'Satuan',
             'pakai_30hari' => 'Pemakaian 30 hari', 'per_hari' => 'Pemakaian per hari', 'sisa_hari' => 'Sisa hari', 'status_label' => 'Status',
             'stok_gudang' => 'Stok Gudang Farmasi', 'tindakan' => 'Tindak lanjut', 'saran' => 'Saran jumlah (kasar)', 'minimalstok' => 'Stok minimal']],
@@ -102,7 +102,9 @@ class PelayananDashboardController extends Controller
         $from = $r->from->toDateString();
         $to = $r->to->toDateString();
 
-        return $this->csv($rows, $cols, $title, $from.' s/d '.$to, 'pelayanan-'.$report.'-'.$from.'-sd-'.$to.'.csv');
+        $scope = $from.' s/d '.$to.($report === 'belumbayar' ? ' · Penjamin: '.PelayananReport::PENJAMIN[$r->f['penjamin']] : '');
+
+        return $this->csv($rows, $cols, $title, $scope, 'pelayanan-'.$report.'-'.$from.'-sd-'.$to.'.csv');
     }
 
     protected static function module(string $key): string
