@@ -24,6 +24,16 @@ return [
         'query_timeout' => (int) env('KHANZA_QUERY_TIMEOUT', 30), // detik per query
     ],
 
+    // Tab Stok Obat. Status dihitung saat simrs:sync-stok, jadi perubahan ambang berlaku setelah sync berikutnya.
+    'stok' => [
+        'kritis_hari' => 7,       // sisa hari di bawah ini = Kritis; juga syarat stok Gudang untuk "bisa mutasi"
+        'waspada_hari' => 14,     // sisa hari di bawah ini = Waspada
+        'pemakaian_hari' => 30,   // jendela rata-rata pemakaian
+        'saran_hari' => 30,       // saran jumlah menutup kebutuhan sekian hari
+        'ruangan_central' => 9,   // ruangan_id SIMRS: FARMASI CENTRAL
+        'ruangan_gudang' => 25,   // ruangan_id SIMRS: GUDANG FARMASI
+    ],
+
     // Interval polling live chat dalam milidetik.
     'livechat' => [
         'visitor_poll_ms' => (int) env('LIVECHAT_VISITOR_POLL_MS', 2500),
