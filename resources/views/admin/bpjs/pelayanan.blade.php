@@ -1,12 +1,17 @@
-@extends('layouts.admin', ['current' => 'bpjs'])
+@extends('layouts.admin', ['current' => $full ? 'bpjs' : 'stok'])
 @use('App\Services\Bpjs\PelayananReport', 'PR')
-@section('title', 'Dasbor Pelayanan & Biaya')
+@section('title', $full ? 'Dasbor Pelayanan & Biaya' : 'Stok Obat')
 @section('content')
+@if($full)
 <x-admin-head module="bpjs" desc="Pasien datang, dirawat, dan pulang; biayanya; dan siapa yang perlu perhatian. Data dari salinan lokal SIMRS, bukan langsung dari SIMRS.">
   <a class="btn sm" href="{{ route('admin.bpjs.index') }}">Monitoring tier</a>
   @if($isAdmin)<a class="btn sm" href="{{ route('admin.bpjs.tier') }}">Setting tier</a>@endif
 </x-admin-head>
+@else
+<x-admin-head module="stok" desc="Obat dan alkes yang habis atau segera habis, dan batch yang mendekati kedaluwarsa. Data dari salinan lokal SIMRS, bukan langsung dari SIMRS." />
+@endif
 
+@if($full)
 @php
   $f = $r->f;
   $fields = ['instalasi' => 'Instalasi', 'ruangan' => 'Ruangan', 'kelas' => 'Kelas', 'dpjp' => 'DPJP'];
@@ -39,10 +44,11 @@
       if ($f[$k] !== null) $summary[] = $options[$k][$f[$k]] ?? '#'.$f[$k];
   }
 @endphp
+@endif
 
 <style>
   .pl-fbar{position:sticky;top:62px;z-index:15;padding:14px 16px;margin-bottom:18px;box-shadow:0 4px 14px rgba(20,40,74,.06)}
-  .pl-fbar fieldset{border:0;margin:0;padding:0;min-width:0}
+  .pl-fbar fieldset,.st-bar fieldset{border:0;margin:0;padding:0;min-width:0}
   .pl-lbl{display:block;font-size:12px;font-weight:600;color:var(--muted);margin:0 0 4px;padding:0}
   .pl-row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
   .pl-row+.pl-row{margin-top:12px}
@@ -98,16 +104,25 @@
   .pl-delta{font-style:normal;font-weight:700}.pl-delta.good{color:var(--green)}.pl-delta.bad{color:var(--red)}.pl-delta.na{font-weight:600;color:var(--amber)}
   .pl-dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:middle}
   .mg-tabs{overflow-x:auto;white-space:nowrap}
+  .st-bar{padding:14px 16px;margin-bottom:18px}
+  .st-bar .pl-ctl{width:auto;min-width:170px;max-width:100%}
+  .st-check{display:flex;align-items:center;gap:7px;height:38px;font-size:13px;font-weight:600}
+  .st-habis{background:#991B1B;color:#fff}.st-kritis{background:#DC2626;color:#fff}.st-waspada{background:#FBF0DC;color:#8A5200}.st-aman{background:#E6F4EE;color:#1B6B4D}.st-diam{background:var(--soft);color:var(--muted)}
+  .st-tag{display:block;width:max-content;margin-top:3px;font-size:11px;font-weight:700}.st-tag.mut{color:var(--blue)}.st-tag.ada{color:var(--red)}
+  .st-sub{display:block;font-size:11.5px;font-weight:400;color:var(--muted)}
+  .st-tbl{max-height:640px;overflow:auto}.st-tbl th{position:sticky;top:0;background:var(--surface);z-index:1}
   @media (max-width:900px){.pl-r2{grid-template-columns:repeat(2,minmax(0,1fr))}}
   @media (max-width:640px){
     .pl-fbar{padding:10px 12px}
     .pl-ftoggle-l{display:none}
     .pl-r2{grid-template-columns:1fr}
     .pl-push{margin-left:0}
+    .st-bar .pl-ctl{width:100%}
     .pl-row>*{width:100%}.pl-dates .pl-ctl{width:100%}.pl-dates>div{flex:1}
   }
 </style>
 
+@if($full)
 <form class="card pl-fbar" method="get" action="{{ route('admin.bpjs.pelayanan') }}" data-filter data-noload data-fkey="bpjs.pelayanan.filter.{{ auth()->id() }}">
   <div class="pl-fhead" data-fhead>
     <span class="pl-fhead-t">Filter</span>
@@ -187,16 +202,17 @@
     f.querySelector("[data-ftoggle-l]").textContent = "Tampilkan filter";
   })(document.currentScript.previousElementSibling);
 </script>
+@endif
 
 <nav class="mg-tabs" role="tablist" aria-label="Bagian dasbor">
   @foreach($tabs as $k => $label)<button type="button" role="tab" id="t-{{ $k }}" aria-controls="p-{{ $k }}" data-tab="{{ $k }}" aria-selected="false">{{ $label }}</button>@endforeach
 </nav>
 @foreach($tabs as $k => $label)
-  <section class="mg-panel" id="p-{{ $k }}" role="tabpanel" aria-labelledby="t-{{ $k }}" hidden data-src="{{ route('admin.bpjs.pelayanan.tab', [$k] + $q) }}"></section>
+  <section class="mg-panel" id="p-{{ $k }}" role="tabpanel" aria-labelledby="t-{{ $k }}" hidden data-src="{{ route('admin.bpjs.pelayanan.tab', [$k] + ($k === 'stok' ? [] : $q)) }}"></section>
 @endforeach
 @endsection
 
 @push('scripts')
 <script src="{{ asset('vendor/chartjs/chart.umd.min.js') }}"></script>
-<script src="{{ asset('js/bpjs-pelayanan.js') }}?v=3"></script>
+<script src="{{ asset('js/bpjs-pelayanan.js') }}?v=4"></script>
 @endpush

@@ -11,7 +11,7 @@ class Modules
         'Pelayanan medis' => ['doctors' => 'Profil dokter', 'clinics' => 'Poliklinik', 'schedule' => 'Jadwal dokter', 'leaves' => 'Cuti dokter'],
         'Pendaftaran' => ['appointments' => 'Janji temu', 'appointment-form' => 'Formulir janji temu'],
         'Rekam medis' => ['patients' => 'Data pasien'],
-        'Farmasi' => ['stock' => 'Input stok harian', 'stock-report' => 'Rekap persediaan', 'stock-compare' => 'Cocokkan SIMRS', 'medicines' => 'Data obat', 'bmhp' => 'Data BMHP'],
+        'Farmasi' => ['stock' => 'Input stok harian', 'stock-report' => 'Rekap persediaan', 'stock-compare' => 'Cocokkan SIMRS', 'medicines' => 'Data obat', 'bmhp' => 'Data BMHP', 'stok' => 'Stok Obat SIMRS'],
         'Karier' => ['jobs' => 'Lowongan kerja', 'applications' => 'Pelamar'],
         'Informasi situs' => ['about' => 'Tentang kami', 'gallery' => 'Galeri', 'guides' => 'Panduan pasien', 'faqs' => 'FAQ'],
         'Tampilan situs' => ['menu' => 'Menu & tampilan', 'chatbot' => 'Chatbot Serena', 'profile' => 'Profil & kontak'],
@@ -54,6 +54,7 @@ class Modules
         'bmhp' => 'M4 8l8-4 8 4-8 4zM4 8v8l8 4 8-4V8M12 12v8',
         'patients' => 'M9 7a3 3 0 1 0 6 0 3 3 0 0 0-6 0M4 21v-1a5 5 0 0 1 5-5h2M16 14v6M13 17h6',
         'stock-compare' => 'M7 4v13M3 13l4 4 4-4M17 20V7M13 11l4-4 4 4',
+        'stok' => 'M4 7h16v13H4zM3 4h18v3H3zM8 16v-2M12 16v-5M16 16v-3',
         'bpjs' => 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM8 13l2.5-2.5 2 2L16 9',
     ];
 

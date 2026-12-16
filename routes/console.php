@@ -7,4 +7,5 @@ use Illuminate\Support\Facades\Schedule;
 Schedule::command('simrs:sync')->everyMinute()->withoutOverlapping();
 Schedule::command('bpjs:sync')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('simrs:sync-kunjungan')->everyFifteenMinutes()->withoutOverlapping()->unlessBetween('02:00', '02:14');
+Schedule::command('simrs:sync-stok')->everyFifteenMinutes()->withoutOverlapping();
 Schedule::command('simrs:sync-kunjungan --full')->dailyAt('02:00')->withoutOverlapping();

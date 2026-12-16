@@ -87,10 +87,14 @@ Route::prefix('admin')->name('admin.')->group(function () {
             });
         });
         Route::get('/dashboard', Admin\DashboardController::class)->middleware('module:dashboard')->name('dashboard');
-        Route::middleware('module:bpjs')->prefix('bpjs')->name('bpjs.')->group(function () {
+        Route::get('/stok', fn () => redirect()->to(route('admin.bpjs.pelayanan').'#stok'))->middleware('module:stok')->name('stok');
+        // Petugas farmasi (modul stok saja) membuka halaman yang sama; tab dan CSV dibatasi lagi di controller.
+        Route::middleware('module:bpjs,stok')->prefix('bpjs')->name('bpjs.')->group(function () {
             Route::get('/', [Admin\PelayananDashboardController::class, 'index'])->name('pelayanan');
             Route::get('/tab/{tab}', [Admin\PelayananDashboardController::class, 'section'])->whereAlpha('tab')->name('pelayanan.tab');
             Route::get('/export/{report}', [Admin\PelayananDashboardController::class, 'export'])->whereAlpha('report')->name('pelayanan.export');
+        });
+        Route::middleware('module:bpjs')->prefix('bpjs')->name('bpjs.')->group(function () {
             Route::get('/monitor', [Admin\BpjsDashboardController::class, 'index'])->name('index');
             Route::get('/pasien/{pendaftaran}', [Admin\BpjsDashboardController::class, 'show'])->whereNumber('pendaftaran')->name('show');
             Route::get('/tier', [Admin\BpjsTierController::class, 'edit'])->name('tier');

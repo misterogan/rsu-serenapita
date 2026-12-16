@@ -45,34 +45,51 @@
     if (!round) {
       options.indexAxis = c.horizontal ? "y" : "x";
       options.scales = c.horizontal ? { x: valueAxis, y: catAxis } : { x: catAxis, y: valueAxis };
+      if (c.stacked) { options.scales.x.stacked = true; options.scales.y.stacked = true; }
     }
     new window.Chart(canvas, { type: c.type, data: { labels: c.labels, datasets: datasets }, options: options });
   }
 
   var tabs = [].slice.call(document.querySelectorAll(".mg-tabs [data-tab]"));
   if (!tabs.length) return;
+  var form = document.querySelector("[data-filter]");
   var keys = tabs.map(function (t) { return t.dataset.tab; });
 
   function load(panel) {
     if (panel.dataset.loaded) return;
     panel.dataset.loaded = "1";
+    var src = panel.dataset.src;
+    if (window.Chart) panel.querySelectorAll("canvas").forEach(function (c) { var old = window.Chart.getChart(c); if (old) old.destroy(); });
     panel.innerHTML = '<div class="mg-loading"><span class="mg-spin"></span>Memuat data…</div>';
-    fetch(panel.dataset.src, { headers: { "X-Requested-With": "XMLHttpRequest" } })
+    fetch(src, { headers: { "X-Requested-With": "XMLHttpRequest" } })
       .then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); })
       .then(function (html) {
+        if (panel.dataset.src !== src) return; /* filter sudah diganti lagi */
         panel.innerHTML = html;
         panel.querySelectorAll("canvas[data-chart]").forEach(draw);
       })
       .catch(function () {
+        if (panel.dataset.src !== src) return;
         panel.dataset.loaded = "";
         panel.innerHTML = '<div class="flash err">Bagian ini gagal dimuat. <button type="button" class="btn sm" data-retry>Coba lagi</button></div>';
       });
+  }
+
+  /* Filter milik satu tab: muat ulang panelnya saja. */
+  function reload(f) {
+    var panel = f.closest(".mg-panel");
+    var src = f.getAttribute("action") + "?" + new URLSearchParams(new FormData(f)).toString();
+    if (!panel || panel.dataset.src === src) return; /* Enter memicu change dan submit sekaligus */
+    panel.dataset.src = src;
+    panel.dataset.loaded = "";
+    load(panel);
   }
 
   function show(k, push) {
     if (keys.indexOf(k) < 0) k = keys[0];
     tabs.forEach(function (t) { t.setAttribute("aria-selected", t.dataset.tab === k); });
     document.querySelectorAll(".mg-panel").forEach(function (p) { p.hidden = p.id !== "p-" + k; });
+    if (form) form.hidden = k === "stok"; /* stok tidak memakai periode/penjamin */
     load(document.getElementById("p-" + k));
     if (push) history.replaceState(null, "", "#" + k);
   }
@@ -84,8 +101,9 @@
     var keep = e.target.closest("a[data-keep-hash]");
     if (keep && location.hash) keep.href = keep.href.split("#")[0] + location.hash;
   });
-  var form = document.querySelector("[data-filter]");
   if (form) filters(form);
+  document.addEventListener("change", function (e) { var f = e.target.closest("[data-panel-filter]"); if (f) reload(f); });
+  document.addEventListener("submit", function (e) { var f = e.target.closest("[data-panel-filter]"); if (f) { e.preventDefault(); reload(f); } });
   window.addEventListener("hashchange", function () { show(location.hash.slice(1), false); });
   show((location.hash || "").slice(1), false);
 
