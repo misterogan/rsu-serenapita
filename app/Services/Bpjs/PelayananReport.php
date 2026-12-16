@@ -178,9 +178,54 @@ class PelayananReport
         return $this->between($this->base(), 'tgl_pendaftaran', $from ?? $this->from, $to ?? $this->to);
     }
 
+    /** Pulang rawat inap: admisi dengan tgl_pulang dalam periode. */
     public function discharged(?Carbon $from = null, ?Carbon $to = null, ?string $penjamin = null): Builder
     {
         return $this->between($this->base($penjamin)->whereNotNull('pasienadmisi_id'), 'tgl_pulang', $from ?? $this->from, $to ?? $this->to);
+    }
+
+    /** Pulang rawat jalan & IGD: status periksa Pulang menurut tanggal pendaftaran (sama dengan Laporan Kunjungan Pasien SIMRS). */
+    public function dischargedOutpatient(?Carbon $from = null, ?Carbon $to = null): Builder
+    {
+        return $this->visits($from, $to)->where('status_periksa', K::STATUS_PULANG);
+    }
+
+    /** Gabungan kedua kelompok pulang; satu baris per pendaftaran, jadi yang masuk di keduanya dihitung sekali. */
+    public function dischargedAll(?Carbon $from = null, ?Carbon $to = null): Builder
+    {
+        $from ??= $this->from;
+        $to ??= $this->to;
+
+        return $this->base()->where(fn ($q) => $q
+            ->where(fn ($w) => $this->between($w->where('status_periksa', K::STATUS_PULANG), 'tgl_pendaftaran', $from, $to))
+            ->orWhere(fn ($w) => $this->between($w->whereNotNull('pasienadmisi_id'), 'tgl_pulang', $from, $to)));
+    }
+
+    /** Jumlah pasien (orang) unik. Null bila ada kunjungan tetapi pasien_hash belum tersinkron. */
+    protected function people(Builder $q): ?int
+    {
+        $n = (int) (clone $q)->distinct()->count('pasien_hash');
+
+        return $n || ! $q->exists() ? $n : null;
+    }
+
+    /** KPI pulang beserta jumlah pasien uniknya. */
+    public function pulangKpis(?Carbon $from = null, ?Carbon $to = null): array
+    {
+        return [
+            'pulangTotal' => $this->dischargedAll($from, $to)->count(), 'pulangTotalPasien' => $this->people($this->dischargedAll($from, $to)),
+            'pulangRj' => $this->dischargedOutpatient($from, $to)->count(), 'pulangRjPasien' => $this->people($this->dischargedOutpatient($from, $to)),
+            'pulang' => (int) $this->discharged($from, $to)->distinct()->count('pasienadmisi_id'), 'pulangPasien' => $this->people($this->discharged($from, $to)),
+        ];
+    }
+
+    /** Grafik batang kunjungan pulang per instalasi pendaftaran. */
+    protected function pulangInstalasiChart(): array
+    {
+        $rows = $this->dischargedAll()->selectRaw('instalasi_id, MAX(instalasi_nama) AS nama, COUNT(*) AS n')->groupBy('instalasi_id')->orderBy('instalasi_id')->get();
+
+        return ['type' => 'bar', 'labels' => $rows->map(fn ($r) => $r->nama ?: 'Lainnya')->all(),
+            'datasets' => [['label' => 'Kunjungan pulang', 'color' => '#16a34a', 'data' => $rows->map(fn ($r) => (int) $r->n)->all()]]];
     }
 
     /** @return list<string> tanggal Y-m-d dalam periode */
@@ -198,26 +243,32 @@ class PelayananReport
 
     public function kpis(Carbon $from, Carbon $to): array
     {
-        $kunjungan = $this->visits($from, $to)->count();
-        $masuk = (int) $this->between($this->base()->whereNotNull('pasienadmisi_id'), 'tgl_admisi', $from, $to)->distinct()->count('pasienadmisi_id');
-        $p = $this->discharged($from, $to)->selectRaw('COUNT(DISTINCT pasienadmisi_id) AS n, AVG(lama_rawat_hari) AS alos, SUM(total) AS total,
+        $masuk = $this->between($this->base()->whereNotNull('pasienadmisi_id'), 'tgl_admisi', $from, $to);
+        $pulangKpis = $this->pulangKpis($from, $to);
+        $pulang = $pulangKpis['pulang'];
+        $p = $this->discharged($from, $to)->selectRaw('AVG(lama_rawat_hari) AS alos, SUM(total) AS total,
             SUM(CASE WHEN is_meninggal = 1 THEN 1 ELSE 0 END) AS meninggal')->first();
-        $pulang = (int) ($p->n ?? 0);
         $census = $this->census($from, $to);
 
         return [
-            'kunjungan' => $kunjungan, 'masuk' => $masuk, 'pulang' => $pulang,
+            'kunjungan' => $this->visits($from, $to)->count(), 'kunjunganPasien' => $this->people($this->visits($from, $to)),
+            'masuk' => (int) (clone $masuk)->distinct()->count('pasienadmisi_id'), 'masukPasien' => $this->people($masuk),
             'alos' => $pulang ? round((float) $p->alos, 1) : null,
             'tagihan' => (float) ($p->total ?? 0),
             'rata' => $pulang ? round((float) $p->total / $pulang) : null,
             'meninggal' => (int) ($p->meninggal ?? 0),
             'bor' => $this->bor($census),
-        ];
+        ] + $pulangKpis;
+    }
+
+    protected function inpatientNow(): Builder
+    {
+        return $this->base()->whereNotNull('pasienadmisi_id')->whereNull('tgl_pulang');
     }
 
     public function nowInpatient(): int
     {
-        return (int) $this->base()->whereNotNull('pasienadmisi_id')->whereNull('tgl_pulang')->distinct()->count('pasienadmisi_id');
+        return (int) $this->inpatientNow()->distinct()->count('pasienadmisi_id');
     }
 
     /**
@@ -302,7 +353,7 @@ class PelayananReport
         $series = fn ($map) => array_map(fn ($d) => (int) ($map[$d] ?? 0), $days);
 
         return [
-            'kpi' => $this->kpis($this->from, $this->periodEnd()) + ['dirawat' => $this->nowInpatient()],
+            'kpi' => $this->kpis($this->from, $this->periodEnd()) + ['dirawat' => $this->nowInpatient(), 'dirawatPasien' => $this->people($this->inpatientNow())],
             'prev' => $this->kpis($this->prevFrom, $this->prevTo),
             'beds' => (int) Setting::get(SimrsSyncKunjunganCommand::BED_SETTING, 0),
             'charts' => [
@@ -313,11 +364,12 @@ class PelayananReport
                     ['label' => 'Masuk', 'color' => '#2563eb', 'data' => $series($masuk)],
                     ['label' => 'Pulang', 'color' => '#16a34a', 'data' => $series($pulang)],
                 ]],
+                'pulangInstalasi' => $this->pulangInstalasiChart(),
                 'sensus' => ['type' => 'line', 'labels' => $labels, 'datasets' => [
                     ['label' => 'Pasien dirawat', 'color' => '#7c3aed', 'data' => array_values($census)],
                 ]],
             ],
-            'empty' => ! $visits->count() && ! $masuk->count() && ! array_filter($census),
+            'empty' => ! $visits->count() && ! $masuk->count() && ! $pulang->count() && ! array_filter($census),
         ];
     }
 
@@ -345,12 +397,14 @@ class PelayananReport
         $cara = $count('carakeluar_nama');
 
         return [
+            'kpi' => $this->pulangKpis(),
             'charts' => [
-                'ruangan' => $bar($count('ruangan_ranap_nama'), 'Pasien pulang', '#7c3aed'),
-                'kelas' => $bar($count('kelas_ranap_nama'), 'Pasien pulang', '#2563eb'),
-                'dpjp' => $bar($count('dpjp_nama', 10), 'Pasien pulang', '#0891b2', true),
+                'instalasi' => $this->pulangInstalasiChart(),
+                'ruangan' => $bar($count('ruangan_ranap_nama'), 'Pulang rawat inap', '#7c3aed'),
+                'kelas' => $bar($count('kelas_ranap_nama'), 'Pulang rawat inap', '#2563eb'),
+                'dpjp' => $bar($count('dpjp_nama', 10), 'Pulang rawat inap', '#0891b2', true),
                 'cara' => ['type' => 'doughnut', 'labels' => array_keys($cara), 'datasets' => [['label' => 'Cara keluar', 'data' => array_values($cara)]]],
-                'tagihan' => $bar($buckets, 'Pasien pulang', '#f97316'),
+                'tagihan' => $bar($buckets, 'Pulang rawat inap', '#f97316'),
                 'status' => ['type' => 'doughnut', 'labels' => array_values(self::STATUS_LABELS),
                     'datasets' => [['label' => 'Status tier', 'data' => array_map(fn ($k) => (int) ($status[$k] ?? 0), array_keys(self::STATUS_COLORS)),
                         'colors' => array_values(self::STATUS_COLORS)]]],
@@ -361,19 +415,28 @@ class PelayananReport
         ];
     }
 
+    /** Diagnosa utama pulang rawat inap per kode ICD; yang punya nama tanpa kode digabung jadi satu baris di akhir. */
     public function topDiagnoses(int $limit = 10): array
     {
-        return $this->discharged()->whereNotNull('diag_kode')
-            ->selectRaw('diag_kode, MAX(diag_nama) AS diag_nama, COUNT(*) AS jumlah, AVG(total) AS rata_tagihan, AVG(lama_rawat_hari) AS rata_lama')
+        $agg = 'COUNT(*) AS jumlah, AVG(total) AS rata_tagihan, AVG(lama_rawat_hari) AS rata_lama';
+        $row = fn (?string $kode, ?string $nama, object $r) => ['kode' => $kode, 'nama' => $nama, 'jumlah' => (int) $r->jumlah,
+            'rata_tagihan' => round((float) $r->rata_tagihan), 'rata_lama' => round((float) $r->rata_lama, 1)];
+        $out = $this->discharged()->whereNotNull('diag_kode')
+            ->selectRaw('diag_kode, MAX(diag_nama) AS diag_nama, '.$agg)
             ->groupBy('diag_kode')->orderByDesc('jumlah')->orderBy('diag_kode')->limit($limit)->get()
-            ->map(fn ($r) => ['kode' => $r->diag_kode, 'nama' => $r->diag_nama, 'jumlah' => (int) $r->jumlah,
-                'rata_tagihan' => round((float) $r->rata_tagihan), 'rata_lama' => round((float) $r->rata_lama, 1)])->all();
+            ->map(fn ($r) => $row($r->diag_kode, $r->diag_nama, $r))->all();
+        $none = $this->discharged()->whereNull('diag_kode')->whereNotNull('diag_nama')->selectRaw($agg)->first();
+        if ($none && $none->jumlah) {
+            $out[] = $row(null, 'Tanpa kode ICD ('.$none->jumlah.')', $none);
+        }
+
+        return $out;
     }
 
     public function pulangRows(?int $limit = null): array
     {
         return $this->discharged()->orderByDesc('tgl_pulang')->when($limit, fn ($q) => $q->limit($limit))
-            ->get(['pendaftaran_id', 'tgl_pulang', 'ruangan_ranap_nama', 'kelas_ranap_nama', 'dpjp_nama', 'diag_kode', 'diag_nama',
+            ->get(['pendaftaran_id', 'tgl_pulang', 'ruangan_ranap_nama', 'kelas_ranap_nama', 'dpjp_nama', 'diag_kode', 'diag_nama', 'diag_sumber',
                 'lama_rawat_hari', 'total', 'status_tier', 'carabayar_nama', 'carakeluar_nama'])
             ->map(fn ($r) => (array) $r)->all();
     }
@@ -459,6 +522,8 @@ class PelayananReport
 
         return [
             'rj' => $q()->where('instalasi_id', K::RJ)->count(),
+            'rjPasien' => $this->people($q()->where('instalasi_id', K::RJ)),
+            'igdPasien' => $this->people($q()->where('instalasi_id', K::IGD)),
             'igd' => (int) ($igd->n ?? 0),
             'igdRanap' => (int) ($igd->ranap ?? 0),
             'median' => self::percentile($totals, 50),
@@ -482,7 +547,7 @@ class PelayananReport
         $list = fn (callable $where) => $where($this->discharged(null, null, 'bpjs'))->orderBy('tgl_pulang')->get($cols)->map(fn ($r) => (array) $r)->all();
 
         return [
-            'tanpaDiagnosa' => $list(fn ($q) => $q->whereNull('diag_kode')),
+            'tanpaDiagnosa' => $list(fn ($q) => $q->whereNull('diag_kode')->whereNull('diag_nama')), // ketiga sumber kosong
             'tanpaSep' => $list(fn ($q) => $q->where('ada_sep', false)),
             'naikKelas' => $list(fn ($q) => $q->where('naik_kelas', true)),
             'lama' => $this->base('bpjs')->whereNotNull('pasienadmisi_id')->whereNull('tgl_pulang')

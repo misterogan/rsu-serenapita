@@ -1,11 +1,11 @@
 @use('App\Support\Fmt', 'F')
 @php $tgl = fn ($v) => $v ? \Illuminate\Support\Carbon::parse($v)->translatedFormat('d M Y') : '—'; @endphp
-<p class="mg-note">Hanya pasien BPJS yang pulang dalam periode (filter penjamin diabaikan di tab ini).
+<p class="mg-note">Hanya kunjungan rawat inap BPJS yang pulang dalam periode, dihitung per pendaftaran (filter penjamin diabaikan di tab ini).
   <a class="btn sm" href="{{ route('admin.bpjs.pelayanan.export', ['klaim'] + $q) }}">Unduh CSV</a></p>
 
 <div class="mg-kpis">
-  @include('admin.bpjs._kpi', ['label' => 'Tanpa diagnosa', 'icon' => 'alert', 'value' => F::n(count($tanpaDiagnosa)), 'note' => 'pasien pulang'])
-  @include('admin.bpjs._kpi', ['label' => 'Tanpa SEP', 'icon' => 'alert', 'value' => F::n(count($tanpaSep)), 'note' => 'pasien pulang'])
+  @include('admin.bpjs._kpi', ['label' => 'Tanpa diagnosa', 'icon' => 'alert', 'value' => F::n(count($tanpaDiagnosa)), 'note' => 'koreksi, resume, dan morbiditas kosong'])
+  @include('admin.bpjs._kpi', ['label' => 'Tanpa SEP', 'icon' => 'alert', 'value' => F::n(count($tanpaSep)), 'note' => 'pulang rawat inap'])
   @include('admin.bpjs._kpi', ['label' => 'Naik kelas', 'icon' => 'bed', 'value' => F::n(count($naikKelas)), 'note' => 'kelas rawat di atas hak kelas'])
   @include('admin.bpjs._kpi', ['label' => 'Dirawat > 30 hari', 'icon' => 'clock', 'value' => F::n(count($lama)), 'note' => 'belum pulang, saat ini'])
 </div>

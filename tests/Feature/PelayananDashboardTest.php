@@ -186,6 +186,70 @@ class PelayananDashboardTest extends TestCase
             $this->report(['periode' => 'rentang', 'penjamin' => 'umum', 'dari' => '2026-12-05', 'sampai' => '2026-12-08'])->query());
     }
 
+    public function test_pulang_union_counts_each_registration_once(): void
+    {
+        $pulang = ['status_periksa' => '4'];
+        $this->visit(1, '2026-12-02 08:00:00', $pulang + ['pasien_hash' => 'a']);
+        $this->visit(2, '2026-12-09 08:00:00', $pulang + ['pasien_hash' => 'a']);                         // pasien sama, kunjungan kedua
+        $this->visit(3, '2026-12-09 09:00:00', ['status_periksa' => '1', 'pasien_hash' => 'b']);          // belum pulang
+        $this->visit(4, '2026-11-20 08:00:00', $pulang + ['pasien_hash' => 'b']);                         // di luar periode
+        $this->visit(9, '2026-12-03 08:00:00', $pulang + ['pasien_hash' => 'e', 'carabayar_id' => 5]);    // Umum
+        $igd = ['instalasi_id' => 2, 'instalasi_nama' => 'IGD'];
+        $this->ranap(5, '2026-12-05 08:00:00', 30, '2026-12-08 10:00:00', $pulang + $igd + ['pasien_hash' => 'c']); // masuk kedua kelompok
+        $this->ranap(6, '2026-11-28 08:00:00', 40, '2026-12-01 10:00:00', $pulang + ['pasien_hash' => 'd']);        // hanya rawat inap
+        $this->ranap(7, '2026-12-10 08:00:00', 50, null, ['pasien_hash' => 'f']);
+
+        $k = $this->report()->ringkasan()['kpi'];
+        $this->assertSame([3, 2], [$k['pulangRj'], $k['pulangRjPasien']]);
+        $this->assertSame([2, 2], [$k['pulang'], $k['pulangPasien']]);
+        $this->assertSame([4, 3], [$k['pulangTotal'], $k['pulangTotalPasien']]);   // 1, 2, 5, 6; bukan 3 + 2
+        $this->assertSame([5, 4], [$k['kunjungan'], $k['kunjunganPasien']]);
+        $this->assertSame([1, 1], [$k['dirawat'], $k['dirawatPasien']]);
+
+        $p = $this->report()->pulang();
+        $this->assertSame(4, $p['kpi']['pulangTotal']);
+        $this->assertSame(['Rawat Jalan', 'IGD', 'Rawat Inap'], $p['charts']['instalasi']['labels']);
+        $this->assertSame([2, 1, 1], $p['charts']['instalasi']['datasets'][0]['data']);
+        $this->assertSame(2, $p['total']);                                          // daftar tetap rawat inap
+        $this->assertSame(5, $this->report(['penjamin' => 'semua'])->dischargedAll()->count());
+
+        foreach (['ringkasan', 'pulang'] as $tab) {
+            $this->actingAs($this->bpjs)->get(route('admin.bpjs.pelayanan.tab', $tab))->assertOk()
+                ->assertSeeInOrder(['Total kunjungan pulang', '<b>4</b>', 'dari 3 pasien'], false)
+                ->assertSee('RJ/IGD sesuai laporan kunjungan SIMRS; rawat inap dari data admisi');
+        }
+    }
+
+    public function test_one_patient_two_visits_and_hash_not_synced_yet(): void
+    {
+        $this->visit(1, '2026-12-02 08:00:00', ['pasien_hash' => 'a', 'total' => 100000]);
+        $this->visit(2, '2026-12-09 08:00:00', ['pasien_hash' => 'a', 'total' => 300000]);
+        $r = $this->report()->rajal();
+        $this->assertSame([2, 1], [$r['rj'], $r['rjPasien']]);
+        $this->assertSame([0, 0], [$r['igd'], $r['igdPasien']]);
+        $this->assertSame(200000.0, $r['median']);                                  // tagihan tetap per kunjungan
+        $this->actingAs($this->bpjs)->get(route('admin.bpjs.pelayanan.tab', 'rajal'))->assertSee('dari 1 pasien');
+
+        SimrsKunjungan::query()->update(['pasien_hash' => null]);
+        $this->assertNull($this->report()->rajal()['rjPasien']);
+        $this->actingAs($this->bpjs)->get(route('admin.bpjs.pelayanan.tab', 'rajal'))->assertOk()->assertSee('Kunjungan rawat jalan');
+    }
+
+    public function test_top_diagnoses_grouped_by_code_and_missing_code_in_one_row(): void
+    {
+        $add = fn (int $id, ?string $kode, ?string $nama) => $this->ranap($id, '2026-12-05 08:00:00', $id, '2026-12-08 10:00:00', ['diag_kode' => $kode, 'diag_nama' => $nama]);
+        $add(1, 'A09', 'Diare');
+        $add(2, 'A09', 'Diare akut');
+        $add(3, null, 'Demam');
+        $add(4, null, 'Batuk');
+        $add(5, null, null);
+        $top = $this->report()->topDiagnoses();
+        $this->assertSame([['A09', 2], [null, 2]], array_map(fn ($d) => [$d['kode'], $d['jumlah']], $top));
+        $this->assertSame('Tanpa kode ICD (2)', $top[1]['nama']);
+        $this->assertSame([5], array_column($this->report()->klaim()['tanpaDiagnosa'], 'pendaftaran_id'));   // hanya yang ketiga sumbernya kosong
+        $this->actingAs($this->bpjs)->get(route('admin.bpjs.pelayanan.tab', 'pulang'))->assertOk()->assertSee('Tanpa kode ICD (2)');
+    }
+
     public function test_tabs_render_from_local_tables_without_simrs_queries(): void
     {
         $this->seedVisits();
@@ -308,7 +372,7 @@ class PelayananDashboardTest extends TestCase
 
     protected function simrsRow(int $pid, array $x = []): array
     {
-        return $x + ['pendaftaran_id' => $pid, 'tgl_pendaftaran' => '2026-12-10 08:00:00', 'instalasi_id' => 3, 'instalasi_nama' => 'Rawat Inap',
+        return $x + ['pendaftaran_id' => $pid, 'pasien_id' => 77, 'tgl_pendaftaran' => '2026-12-10 08:00:00', 'instalasi_id' => 3, 'instalasi_nama' => 'Rawat Inap',
             'ruangan_daftar_id' => 1, 'ruangan_daftar_nama' => 'IGD', 'carabayar_id' => 6, 'carabayar_nama' => 'BPJS', 'dokter_id' => 1, 'dokter_nama' => 'dr. A',
             'status_periksa' => 1, 'pasienadmisi_id' => 900, 'tgl_admisi' => '2026-12-10 09:00:00', 'tgl_pulang' => '2026-12-12 07:00:00',
             'ruangan_ranap_id' => 2, 'ruangan_ranap_nama' => 'Mawar', 'kelas_ranap_id' => 1, 'kelas_ranap_nama' => 'KELAS 1', 'dpjp_id' => 3,
@@ -329,7 +393,7 @@ class PelayananDashboardTest extends TestCase
             'estimasi' => [900 => 10000000.0],
             'pulang' => [200 => ['carakeluar_nama' => 'Dipulangkan', 'is_meninggal' => false]],
             'sep' => [200 => true],
-            'diag' => [200 => ['kode' => 'J18', 'nama' => 'Pneumonia']],
+            'diag' => [200 => ['kode' => 'J18', 'nama' => 'Pneumonia', 'sumber' => 'resume']],
         ], [['tanggal' => '2026-12-11', 'carabayar_id' => 6, 'instalasi_id' => 3, 'jenis' => 'tindakan', 'item_id' => 5, 'item_nama' => 'Visite',
             'groupinacbg_nama' => 'Kamar', 'qty' => 2.0, 'nilai' => 200000.0]]);
 
@@ -343,6 +407,10 @@ class PelayananDashboardTest extends TestCase
         $this->assertTrue($k->naik_kelas);                              // kelas 1, hak 3
         $this->assertTrue($k->ada_sep);
         $this->assertSame('J18', $k->diag_kode);
+        $this->assertSame('resume', $k->diag_sumber);
+        $this->assertSame('1', $k->status_periksa);
+        $this->assertSame(hash('sha256', '77'.config('app.key')), $k->pasien_hash);
+        $this->assertArrayNotHasKey('pasien_hash', $k->toArray());
         $this->assertSame('kuning', $k->status_tier);                   // 75% dari estimasi INA-CBG
         $this->assertSame(75.0, $k->persen_batas);
         $this->assertSame('Tanpa kelompok', $k->rincian[1]['kelompok']);

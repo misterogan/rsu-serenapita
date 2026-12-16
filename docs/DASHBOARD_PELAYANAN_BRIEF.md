@@ -37,7 +37,9 @@ dijadwalkan tiap hari 02.00. Volume kecil (sekitar 1.500 pendaftaran per bulan).
 | carakeluar_nama, is_meninggal | pasienpulang_t (pendaftaran_id, is_deleted = false): carakeluar_id → carakeluar_m.carakeluar_nama, is_meninggal |
 | hak_kelas, naik_kelas | bpjs_t.klsrawat via pasienadmisi_t.bpjs_id; naik_kelas = kelas_ranap_id IN (1,2,3) AND kelas_ranap_id < hak_kelas |
 | ada_sep | ada bpjs_t aktif (is_deleted = false) untuk pendaftaran (bpjs_t.pendaftaran_id) |
-| diag_kode, diag_nama | pasienmorbiditas_t (pendaftaran_id, is_deleted = false) → diagnosa_m.diagnosa_kode/diagnosa_nama; pilih baris dengan kasusdiagnosa ILIKE '%utama%', kalau tidak ada pilih pasienmorbiditas_id terkecil |
+| diag_kode, diag_nama, diag_sumber | Berurutan: (koreksi) koreksidiagnosa_t kelompokdiagnosa_id = 2 → diagnosa_m; (resume, khusus rawat inap) resumemedisri_t.diag_utama JSON kode/nama; (morbiditas) pasienmorbiditas_t kelompokdiagnosa_id = 2, JSON diagnosa_pasien kode/nama atau text. Baris terbaru menang. kasusdiagnosa dan pasienmorbiditas_t.diagnosa_id tidak dipakai |
+| status_periksa | pendaftaran_t.status_periksa; '4' = Pulang (dasar "pulang rawat jalan & IGD", menurut tgl_pendaftaran) |
+| pasien_hash | SHA-256 (pendaftaran_t.pasien_id + APP_KEY), untuk COUNT(DISTINCT) pasien. Bila APP_KEY diganti, jalankan ulang `--full` |
 | total_tindakan, total_obat, total | sama dengan rumus di brief v1 (is_deleted = false) |
 | rincian (json) | total per groupinacbg_m.groupinacbg_nama (seperti snapshot v1) |
 | status_tier, persen_batas | hitung dengan BpjsStatus + bpjs_tier_settings yang sudah ada (khusus rawat inap) |
@@ -60,7 +62,9 @@ Unique (tanggal, carabayar_id, instalasi_id, jenis, item_id); kolom item_nama, g
    - Grafik batang berdampingan: masuk vs pulang rawat inap per hari.
    - Grafik garis: jumlah pasien dirawat per hari (sensus, dihitung dari tgl_admisi/tgl_pulang).
 
-2. **Pasien Pulang** (rawat inap dengan tgl_pulang dalam periode)
+2. **Pasien Pulang**
+   - KPI: total kunjungan pulang = pendaftaran unik dari gabungan pulang RJ/IGD (status_periksa '4') dan pulang rawat inap (tgl_pulang). Batang per instalasi.
+   - Sisanya khusus rawat inap dengan tgl_pulang dalam periode:
    - Batang: pasien pulang per ruangan. Batang: per kelas. Batang horizontal: per DPJP (top 10).
    - Donut: cara keluar (Dipulangkan, Dirujuk, Meninggal, PAPS, Melarikan diri, ...).
    - Histogram tagihan (bucket: <2 jt, 2–5, 5–10, 10–20, >20 jt) dan status tier saat pulang (hijau/kuning/merah/abu).
