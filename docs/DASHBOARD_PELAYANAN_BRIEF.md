@@ -63,7 +63,7 @@ Baris yang dibatalkan di SIMRS dihapus juga di lokal. Cocok dengan menu Kasir > 
 ## Halaman: tab (lazy load per tab, pola section() yang sudah ada)
 
 1. **Ringkasan**
-   - Utama: Tagihan kasir (transaksi, nilai tagihan, dijamin penjamin) menurut tgl_pembayaran; batang per cara bayar dan per instalasi_akhir.
+   - Utama: Tagihan kasir (transaksi beserta jumlah nomor pembayaran, nilai tagihan, dijamin penjamin) menurut tgl_pembayaran; batang per cara bayar dan per instalasi_akhir.
    - Pelayanan, KPI: Kunjungan (bukan batal), Pasien masuk rawat inap, Pasien pulang rawat inap, Sedang dirawat (sekarang),
      Rata-rata lama rawat (pasien pulang), Total tagihan pasien pulang, Rata-rata tagihan per pasien pulang,
      Meninggal, BOR periode (hari rawat ÷ (jumlah tempat tidur × jumlah hari); tempat tidur = kamartempattidur_m aktif dan tidak dihapus, disinkron sebagai angka).

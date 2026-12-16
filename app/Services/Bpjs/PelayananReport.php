@@ -346,12 +346,12 @@ class PelayananReport
     protected const KASIR_AGG = 'COUNT(DISTINCT pendaftaran_id) + COALESCE(SUM(CASE WHEN pendaftaran_id IS NULL THEN 1 ELSE 0 END), 0) AS transaksi,
         COALESCE(SUM(total_biayatindakan + total_biayaoa - total_discount), 0) AS nilai, COALESCE(SUM(total_subsidiasuransi), 0) AS dijamin';
 
-    /** @return array{transaksi:int, nilai:float, dijamin:float} */
+    /** pembayaran = jumlah baris (nomor pembayaran), untuk dicocokkan dengan menu kasir. @return array{transaksi:int, pembayaran:int, nilai:float, dijamin:float} */
     public function kasirKpis(?Carbon $from = null, ?Carbon $to = null): array
     {
-        $k = $this->payments($from, $to)->selectRaw(self::KASIR_AGG)->first();
+        $k = $this->payments($from, $to)->selectRaw(self::KASIR_AGG.', COUNT(*) AS pembayaran')->first();
 
-        return ['transaksi' => (int) $k->transaksi, 'nilai' => (float) $k->nilai, 'dijamin' => (float) $k->dijamin];
+        return ['transaksi' => (int) $k->transaksi, 'pembayaran' => (int) $k->pembayaran, 'nilai' => (float) $k->nilai, 'dijamin' => (float) $k->dijamin];
     }
 
     /** Grafik batang nilai tagihan kasir per kolom nama; jumlah transaksi ikut di label. */

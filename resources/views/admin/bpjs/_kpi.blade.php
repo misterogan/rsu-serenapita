@@ -1,4 +1,4 @@
-{{-- Kartu KPI: $label, $value (sudah diformat), opsional $icon, $note, $pasien (jumlah orang unik; null = belum tersinkron).
+{{-- Kartu KPI: $label, $value (sudah diformat), opsional $icon, $note, $pasien (jumlah orang unik; null = belum tersinkron), $sub (teks di bawah angka).
      Pembanding: 'compare' => true dengan $cur/$base; $upGood false bila naik itu buruk (tagihan, lama rawat). --}}
 @php
   $cmp = !empty($compare);
@@ -24,6 +24,7 @@
   </div>
   <b>{{ $value }}</b>
   @isset($pasien)<span>dari {{ \App\Support\Fmt::n($pasien) }} pasien</span>@endisset
+  @isset($sub)<span>{{ $sub }}</span>@endisset
   <span>
     @if($cmp && !$ok)
       <em class="pl-delta na">pembanding belum tersedia</em>
