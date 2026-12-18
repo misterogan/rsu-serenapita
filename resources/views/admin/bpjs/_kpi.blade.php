@@ -1,5 +1,5 @@
 {{-- Kartu KPI: $label, $value (sudah diformat), opsional $title (tooltip angka penuh), opsional $icon, $note, $pasien (jumlah orang unik; null = belum tersinkron), $sub (teks di bawah angka).
-     Pembanding: 'compare' => true dengan $cur/$base; $upGood false bila naik itu buruk (tagihan, lama rawat). --}}
+     Pembanding: 'compare' => true dengan $cur/$base; $upGood false bila naik itu buruk (tagihan, lama rawat); opsional $vs (teks pembanding, default "periode sebelumnya"). --}}
 @php
   $cmp = !empty($compare);
   $ok = $cmp && $r->hasComparison();
@@ -29,9 +29,9 @@
     @if($cmp && !$ok)
       <em class="pl-delta na">pembanding belum tersedia</em>
     @elseif($d !== null)
-      <em class="pl-delta {{ $tone }}">{{ $d > 0 ? '▲' : ($d < 0 ? '▼' : '■') }} {{ \App\Support\Fmt::n(abs($d), 1) }}%</em> vs periode sebelumnya
+      <em class="pl-delta {{ $tone }}">{{ $d > 0 ? '▲' : ($d < 0 ? '▼' : '■') }} {{ \App\Support\Fmt::n(abs($d), 1) }}%</em> vs {{ $vs ?? 'periode sebelumnya' }}
     @elseif($cmp)
-      <em class="pl-delta">—</em> vs periode sebelumnya
+      <em class="pl-delta">—</em> vs {{ $vs ?? 'periode sebelumnya' }}
     @else
       {{ $note ?? '' }}
     @endif

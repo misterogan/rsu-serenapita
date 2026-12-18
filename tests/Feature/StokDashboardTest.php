@@ -100,7 +100,7 @@ class StokDashboardTest extends TestCase
     public function test_akses_role_bpjs_dan_lainnya(): void
     {
         $this->actingAs($this->user(DashboardBpjsRoleSeeder::NAME))->get(route('admin.bpjs.pelayanan'))->assertOk()
-            ->assertSee('data-tab="stok"', false)->assertSee('data-tab="ringkasan"', false);
+            ->assertSee('data-tab="stok"', false)->assertSee('data-tab="pasien"', false);
         $this->get(route('admin.bpjs.pelayanan.tab', 'stok'))->assertOk();
 
         $this->actingAs($this->user('Bpjs tanpa stok', ['bpjs']))->get(route('admin.bpjs.pelayanan'))->assertOk()->assertDontSee('data-tab="stok"', false);

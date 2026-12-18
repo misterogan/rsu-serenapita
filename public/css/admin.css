@@ -598,3 +598,15 @@ html.tour-lock{overflow:hidden}
 .cl-form label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600}
 .cl-form input,.cl-form select{padding:8px 10px;border:1px solid var(--line);border-radius:5px;background:var(--bg)}
 .cl-steps{margin:0;padding-left:20px;font-size:13px;color:var(--muted)}.cl-steps li{margin:3px 0}
+/* Dasbor layar lebar & mode monitor (admin/bpjs/pelayanan) */
+.content.wide{max-width:none}
+@media (min-width:1600px){.content.wide .mg-kpis{grid-template-columns:repeat(6,minmax(0,1fr))}.content.wide .pl-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.content.wide .pl-span2{grid-column:span 2}}
+body.monitor .app{display:block}
+body.monitor .content{padding:18px 24px 40px;font-size:16px}
+body.monitor .mg-tabs button{font-size:18px;padding:12px 22px}
+body.monitor .mg-kpi small{font-size:14px}
+body.monitor .mg-kpi b,body.monitor .pl-kpi b{font-size:34px}
+body.monitor .mg-kpi span{font-size:13.5px}
+body.monitor .mg-h h2,body.monitor .pl-chart-h h2{font-size:18px}
+body.monitor .pl-canvas{min-height:300px}
+body.monitor [data-panel-filter],body.monitor .st-bar{display:none}

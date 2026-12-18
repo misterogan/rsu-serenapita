@@ -11,6 +11,7 @@
   $fresh = ($syncedAt ? 'Data per '.($syncedAt->isToday() ? $syncedAt->format('H:i') : $syncedAt->translatedFormat('d M Y H:i')) : 'Belum pernah sinkron')
       .' · '.($stale ? 'belum diperbarui lebih dari '.SR::STALE_MINUTES.' menit' : 'diperbarui tiap '.SR::SYNC_EVERY_MINUTES.' menit');
 @endphp
+<span hidden data-asof="{{ $syncedAt?->format('H:i') }}"></span>
 @if($stale)
   <div class="flash err" role="status">{{ $syncedAt ? 'Data stok belum diperbarui lebih dari '.SR::STALE_MINUTES.' menit; angka di bawah mungkin sudah berubah.' : 'Data stok belum pernah disinkronkan dari SIMRS.' }}</div>
 @endif
@@ -88,7 +89,11 @@
   @include('admin.bpjs._kpi', ['label' => 'Kedaluwarsa < 30 hari', 'value' => F::n($kpi['lt30']), 'icon' => 'clock', 'note' => 'batch'])
 </div>
 
-@include('admin.bpjs._chart', ['title' => 'Status stok per ruangan', 'chart' => $charts['status'], 'src' => 'jumlah obat/alkes; selalu semua ruangan'])
+<div class="pl-grid">
+  @include('admin.bpjs._chart', ['title' => 'Status stok', 'chart' => $charts['statusDonut'], 'src' => 'jumlah obat/alkes, ruangan terpilih'])
+  @include('admin.bpjs._chart', ['title' => 'Nilai persediaan per kelas ABC', 'chart' => $charts['abcPersediaan'], 'src' => 'stok total × harga netto; kelas dari nilai pemakaian'])
+  @include('admin.bpjs._chart', ['title' => 'Status stok per ruangan', 'chart' => $charts['status'], 'src' => 'jumlah obat/alkes; selalu semua ruangan'])
+</div>
 
 @php $abcSrc = 'nilai pemakaian '.$cfg['pemakaian_hari'].' hari = qty × harga; '.($semua ? 'semua ruangan pelayanan, tanpa mutasi keluar Gudang' : ($f['ruangan'] === 'gudang' ? 'Gudang = mutasi keluar' : 'ruangan terpilih')); @endphp
 <div class="pl-grid">
