@@ -11,7 +11,9 @@ use Illuminate\Http\Request;
 /** Dasbor Pelayanan & Biaya Pasien. Semua angka dari tabel lokal (diisi simrs:sync-kunjungan dan simrs:sync-stok); tidak ada query ke SIMRS. */
 class PelayananDashboardController extends Controller
 {
+    /** Semua tab yang bisa dimuat lewat route. Yang tampil di menu diatur config/dashboard.php 'tabs'. */
     public const TABS = [
+        'pasien' => 'Ringkasan Pasien',
         'ringkasan' => 'Ringkasan', 'pulang' => 'Pasien Pulang', 'biaya' => 'Biaya',
         'rajal' => 'Rawat Jalan & IGD', 'tier' => 'Monitoring Tier', 'klaim' => 'Kelengkapan Klaim',
         'stok' => 'Stok Obat',
@@ -31,7 +33,7 @@ class PelayananDashboardController extends Controller
             'kelas_ranap_nama' => 'Kelas', 'hak_kelas' => 'Hak kelas', 'tgl_pulang' => 'Tanggal pulang']],
         'belumbayar' => ['Belum ada pembayaran kasir', ['pendaftaran_id' => 'ID pendaftaran', 'instalasi' => 'Instalasi', 'ruangan' => 'Ruangan',
             'carabayar' => 'Cara bayar', 'tanggal' => 'Tanggal daftar/pulang', 'status' => 'Status', 'total' => 'Tagihan berjalan']],
-        'stok' => ['Stok obat dan alkes', ['ruangan_nama' => 'Ruangan', 'kode' => 'Kode', 'nama' => 'Nama', 'jenis' => 'Jenis', 'ven' => 'VEN', 'stok' => 'Stok Total', 'dipesan' => 'Stok Dipesan',
+        'stok' => ['Stok obat dan alkes', ['ruangan_nama' => 'Ruangan', 'kode' => 'Kode', 'nama' => 'Nama', 'jenis' => 'Jenis', 'ven' => 'VEN', 'abc' => 'ABC', 'stok' => 'Stok Total', 'dipesan' => 'Stok Dipesan',
             'tersedia' => 'Stok Tersedia', 'min_stok' => 'Min', 'maks_stok' => 'Maks', 'satuan' => 'Satuan', 'harga' => 'Harga netto', 'nilai' => 'Nilai stok',
             'pakai_30hari' => 'Pemakaian 30 hari', 'per_hari' => 'Pemakaian per hari', 'sisa_hari' => 'Sisa hari', 'status_label' => 'Status',
             'stok_gudang' => 'Stok tersedia Gudang Farmasi', 'tindakan' => 'Tindak lanjut', 'saran' => 'Saran jumlah (kasar)']],
@@ -42,16 +44,41 @@ class PelayananDashboardController extends Controller
     public function index(Request $request)
     {
         $user = $request->user();
-        $tabs = array_filter(self::TABS, fn ($k) => $user->canModule(self::module($k)), ARRAY_FILTER_USE_KEY);
+        $tabs = array_filter(self::menuTabs(), fn ($k) => $user->canModule(self::module($k)), ARRAY_FILTER_USE_KEY);
+        $monitor = $request->boolean('monitor');
+        $mon = ['monitor' => $monitor, 'monitorCfg' => config('dashboard.monitor')];
         if (! $user->canModule('bpjs')) {
-            return view('admin.bpjs.pelayanan', ['full' => false, 'q' => [], 'tabs' => $tabs]);
+            return view('admin.bpjs.pelayanan', ['full' => false, 'q' => [], 'tabs' => $tabs] + $mon);
         }
-        $r = PelayananReport::fromRequest($request);
+        if ($monitor && ! $request->query->has('periode')) {
+            $request->query->set('periode', 'hari');   // mode monitor: hari ini vs kemarin; bisa diganti ?periode=bulan
+        }
+        $r = PelayananReport::fromRequest($request, null, self::penjaminDefault());
 
         return view('admin.bpjs.pelayanan', [
             'full' => true, 'r' => $r, 'q' => $r->query(), 'tabs' => $tabs, 'options' => PelayananReport::options(),
-            'isAdmin' => BpjsTierController::isAdmin($user),
-        ] + PelayananReport::freshness());
+            'isAdmin' => BpjsTierController::isAdmin($user), 'penjaminDefault' => self::penjaminDefault(),
+        ] + $mon + PelayananReport::freshness());
+    }
+
+    /** Tab yang tampil di menu, urut sesuai config/dashboard.php; kunci yang tidak dikenal diabaikan. */
+    public static function menuTabs(): array
+    {
+        $out = [];
+        foreach ((array) config('dashboard.tabs', []) as $k => $label) {
+            if (isset(self::TABS[$k])) {
+                $out[$k] = $label;
+            }
+        }
+
+        return $out ?: self::TABS;
+    }
+
+    protected static function penjaminDefault(): string
+    {
+        $p = (string) config('dashboard.penjamin_default', 'bpjs');
+
+        return isset(PelayananReport::PENJAMIN[$p]) ? $p : 'bpjs';
     }
 
     /** Isi satu tab (HTML), dimuat lewat JavaScript saat tab dibuka. */
@@ -63,6 +90,11 @@ class PelayananDashboardController extends Controller
             $s = StokReport::fromRequest($request);
 
             return view('admin.bpjs.tab-stok', $s->data() + ['sq' => $s->query()]);
+        }
+        if ($tab === 'pasien') {
+            $r = PelayananReport::fromRequest($request, null, self::penjaminDefault());
+
+            return view('admin.bpjs.tab-pasien', $r->ringkasanPasien() + ['r' => $r, 'q' => $r->query()]);
         }
         if ($tab === 'tier') {
             return view('admin.bpjs._monitor', app(BpjsDashboardController::class)->monitorData($request) + ['embedded' => true]);

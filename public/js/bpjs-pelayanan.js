@@ -11,6 +11,17 @@
     return s + rp(a);
   };
 
+  /* Total di tengah donut: chart.center = {value, label}. */
+  var centerText = { id: "centerText", afterDraw: function (chart, args, o) {
+    if (!o || !o.value) return;
+    var a = chart.chartArea, x = (a.left + a.right) / 2, y = (a.top + a.bottom) / 2, ctx = chart.ctx;
+    var s = Math.max(14, Math.min(a.width, a.height) / 7);
+    ctx.save(); ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillStyle = "#14284A"; ctx.font = "800 " + Math.round(s) + "px 'Plus Jakarta Sans', sans-serif"; ctx.fillText(o.value, x, y - s * 0.3);
+    ctx.fillStyle = "#5B6878"; ctx.font = "600 " + Math.round(s * 0.42) + "px 'Plus Jakarta Sans', sans-serif"; ctx.fillText(o.label || "", x, y + s * 0.55);
+    ctx.restore();
+  } };
+
   function draw(canvas) {
     if (canvas.dataset.drawn) return;
     canvas.dataset.drawn = "1";
@@ -22,9 +33,10 @@
     var round = c.type === "doughnut";
     var datasets = c.datasets.map(function (d, i) {
       var color = d.color || PALETTE[i % PALETTE.length];
-      var bg = round ? (d.colors || c.labels.map(function (_, j) { return PALETTE[j % PALETTE.length]; })) : (c.type === "line" ? color + "22" : color);
+      var area = c.stacked && c.type === "line";
+      var bg = round ? (d.colors || c.labels.map(function (_, j) { return PALETTE[j % PALETTE.length]; })) : (c.type === "line" ? color + (area ? "55" : "22") : color);
       return { label: d.label, data: d.data, borderColor: round ? "#fff" : color, backgroundColor: bg, borderWidth: round ? 2 : 2,
-        tension: 0.25, pointRadius: c.labels.length > 40 ? 0 : 2, spanGaps: false, fill: false };
+        tension: 0.25, pointRadius: c.labels.length > 40 ? 0 : 2, spanGaps: false, fill: area ? (i ? "-1" : "origin") : false };
     });
     var fmt = function (v) { return c.money ? rps(v) : nf.format(v); };
     var tick = { color: "#5B6878", font: { size: 11 } };
@@ -35,19 +47,21 @@
       responsive: true, maintainAspectRatio: false, locale: "id-ID",
       interaction: { mode: round ? "nearest" : "index", intersect: round },
       plugins: {
-        legend: { display: round || datasets.length > 1, position: "bottom", labels: { boxWidth: 10, boxHeight: 10, font: { size: 11 } } },
+        centerText: c.center || false,
+        legend: { display: round || datasets.length > 1, position: "bottom", labels: { boxWidth: 10, boxHeight: 10, font: { size: document.body.classList.contains("monitor") ? 14 : 11 } } },
         tooltip: { callbacks: { label: function (ctx) {
           var v = ctx.parsed && typeof ctx.parsed === "object" ? (c.horizontal ? ctx.parsed.x : ctx.parsed.y) : ctx.parsed;
           return (ctx.dataset.label ? ctx.dataset.label + ": " : "") + (c.money ? rp(v) : nf.format(v));
         } } }
       }
     };
+    if (round) options.cutout = "62%";
     if (!round) {
       options.indexAxis = c.horizontal ? "y" : "x";
       options.scales = c.horizontal ? { x: valueAxis, y: catAxis } : { x: catAxis, y: valueAxis };
       if (c.stacked) { options.scales.x.stacked = true; options.scales.y.stacked = true; }
     }
-    new window.Chart(canvas, { type: c.type, data: { labels: c.labels, datasets: datasets }, options: options });
+    new window.Chart(canvas, { type: c.type, data: { labels: c.labels, datasets: datasets }, options: options, plugins: round ? [centerText] : [] });
   }
 
   var tabs = [].slice.call(document.querySelectorAll(".mg-tabs [data-tab]"));
@@ -67,6 +81,7 @@
         if (panel.dataset.src !== src) return; /* filter sudah diganti lagi */
         panel.innerHTML = html;
         panel.querySelectorAll("canvas[data-chart]").forEach(draw);
+        asof(panel);
       })
       .catch(function () {
         if (panel.dataset.src !== src) return;
@@ -91,6 +106,7 @@
     document.querySelectorAll(".mg-panel").forEach(function (p) { p.hidden = p.id !== "p-" + k; });
     if (form) form.hidden = k === "stok"; /* stok tidak memakai periode/penjamin */
     load(document.getElementById("p-" + k));
+    asof(document.getElementById("p-" + k));
     if (push) history.replaceState(null, "", "#" + k);
   }
 
@@ -98,6 +114,9 @@
   document.addEventListener("click", function (e) {
     var retry = e.target.closest("[data-retry]");
     if (retry) { load(retry.closest(".mg-panel")); return; }
+    /* Tautan filter di dalam panel (matriks ABC × VEN, kelengkapan setting): muat ulang panelnya saja. */
+    var pl = e.target.closest("a[data-panel-link]");
+    if (pl && pl.closest(".mg-panel")) { e.preventDefault(); var p = pl.closest(".mg-panel"); p.dataset.src = pl.href; p.dataset.loaded = ""; load(p); return; }
     var keep = e.target.closest("a[data-keep-hash]");
     if (keep && location.hash) keep.href = keep.href.split("#")[0] + location.hash;
   });
@@ -106,6 +125,28 @@
   document.addEventListener("submit", function (e) { var f = e.target.closest("[data-panel-filter]"); if (f) { e.preventDefault(); reload(f); } });
   window.addEventListener("hashchange", function () { show(location.hash.slice(1), false); });
   show((location.hash || "").slice(1), false);
+
+  /* Mode monitor (?monitor=1): jam, "data per" dari waktu sinkron panel aktif, muat ulang berkala, rotasi antar tab. */
+  var mon = document.querySelector("[data-monitor]");
+  function current() { var t = tabs.filter(function (x) { return x.getAttribute("aria-selected") === "true"; })[0]; return t ? t.dataset.tab : keys[0]; }
+  function asof(panel) {
+    if (!mon || panel.hidden) return;
+    var el = panel.querySelector("[data-asof]"), v = el && el.getAttribute("data-asof");
+    mon.querySelector("[data-asof]").textContent = "Data per " + (v || "—");
+  }
+  if (mon) {
+    var pad = function (n) { return (n < 10 ? "0" : "") + n; };
+    var clock = mon.querySelector("[data-clock]");
+    var tick = function () { var d = new Date(); clock.textContent = pad(d.getHours()) + ":" + pad(d.getMinutes()); };
+    tick(); setInterval(tick, 10000);
+    setInterval(function () {
+      document.querySelectorAll(".mg-panel").forEach(function (p) { p.dataset.loaded = ""; });
+      load(document.getElementById("p-" + current()));
+    }, (+mon.dataset.refresh || 300) * 1000);
+    if (keys.length > 1) setInterval(function () {
+      show(keys[(keys.indexOf(current()) + 1) % keys.length], true);
+    }, (+mon.dataset.rotate || 60) * 1000);
+  }
 
   /* Filter: langsung diterapkan saat diubah; ruangan mengikuti instalasi; DPJP dicari lewat datalist. */
   function filters(form) {

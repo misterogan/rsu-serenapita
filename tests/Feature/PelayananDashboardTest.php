@@ -92,10 +92,60 @@ class PelayananDashboardTest extends TestCase
         $this->actingAs($this->other)->get(route('admin.bpjs.pelayanan'))->assertForbidden();
         $this->actingAs($this->other)->get(route('admin.bpjs.pelayanan.tab', 'ringkasan'))->assertForbidden();
         $this->actingAs($this->other)->get(route('admin.bpjs.pelayanan.export', 'pulang'))->assertForbidden();
-        $this->actingAs($this->bpjs)->get(route('admin.bpjs.pelayanan'))->assertOk()->assertSee('Ringkasan')->assertSee('Kelengkapan Klaim');
+        $this->actingAs($this->bpjs)->get(route('admin.bpjs.pelayanan'))->assertOk()->assertSee('Ringkasan Pasien')->assertSee('Ringkasan Obat');
         $this->actingAs($this->admin)->get(route('admin.bpjs.pelayanan'))->assertOk()->assertSee('Setting tier');
         $this->actingAs($this->bpjs)->get(route('admin.bpjs.pelayanan.tab', 'tidakada'))->assertNotFound();
         $this->actingAs($this->bpjs)->get('/admin')->assertRedirect(url('admin/bpjs'));
+    }
+
+    public function test_menu_hanya_dua_tab_dan_tab_tersembunyi_tetap_ada_routenya(): void
+    {
+        $html = $this->actingAs($this->bpjs)->get(route('admin.bpjs.pelayanan'))->assertOk()->getContent();
+        $this->assertSame(2, substr_count($html, 'data-tab="'));
+        $this->assertStringContainsString('data-tab="pasien"', $html);
+        $this->assertStringContainsString('data-tab="stok"', $html);
+        foreach (['ringkasan', 'pulang', 'biaya', 'rajal', 'tier', 'klaim'] as $tab) {
+            $this->assertStringNotContainsString('data-tab="'.$tab.'"', $html);
+            $this->assertStringNotContainsString('tab/'.$tab, $html);
+            $this->actingAs($this->bpjs)->get(route('admin.bpjs.pelayanan.tab', $tab))->assertOk();   // kode dan route tidak dihapus
+        }
+    }
+
+    public function test_ringkasan_pasien_donut_cara_bayar_sama_dengan_total_kunjungan(): void
+    {
+        $this->seedVisits();
+        $this->visit(8, '2026-12-12 09:00:00', ['instalasi_id' => 2, 'instalasi_nama' => 'IGD', 'carabayar_id' => 9, 'carabayar_nama' => 'Asuransi', 'status_periksa' => '433']);
+        $r = PelayananReport::fromRequest(Request::create('/', 'GET'), null, 'semua');
+        $d = $r->ringkasanPasien();
+
+        $this->assertSame(5, $d['kpi']['kunjungan']);                                   // 1, 3, 4, 6, 8 (2 batal, 5 & 7 November)
+        $this->assertSame([3, 1, 1], $d['charts']['carabayar']['datasets'][0]['data']); // BPJS, UMUM, Lainnya
+        $this->assertSame($d['kpi']['kunjungan'], array_sum($d['charts']['carabayar']['datasets'][0]['data']));
+        $this->assertSame($d['kpi']['kunjungan'], array_sum($d['charts']['jenis']['datasets'][0]['data']));
+        $this->assertSame(['rj' => 2, 'igd' => 2, 'lainnya' => 1, 'daftar_ri' => 1, 'masuk' => 2, 'rujuk_ri' => 1],
+            array_intersect_key($d['kpi'], array_flip(['rj', 'igd', 'lainnya', 'daftar_ri', 'masuk', 'rujuk_ri'])));
+        $this->assertSame('5', $d['charts']['carabayar']['center']['value']);
+        $this->assertStringStartsWith('BPJS — 3 (60%)', $d['charts']['carabayar']['labels'][0]);
+        $this->assertSame(['BPJS', 'UMUM', 'Lainnya'], array_column($d['charts']['harian']['datasets'], 'label'));
+        $this->assertSame(0, $d['prev']['kunjungan']);                                  // 1–15 Nov: kunjungan 7 (20 Nov) di luar
+
+        $tab = fn (array $q = []) => $this->actingAs($this->bpjs)->get(route('admin.bpjs.pelayanan.tab', ['pasien'] + $q))->assertOk();
+        $tab()->assertSee('Penjamin Semua')->assertSee('Diagnosa utama pasien pulang rawat inap')->assertSee('tagihan ≥ tier atas')
+            ->assertSee('di antara tier bawah–atas')->assertSee('vs periode sebelumnya')->assertDontSee('Bulan ini</b>', false);
+        $tab(['periode' => 'hari'])->assertSee('vs kemarin')->assertSee('Bulan ini</b>', false);
+        $tab(['penjamin' => 'bpjs'])->assertSee('Penjamin BPJS');
+    }
+
+    public function test_mode_monitor_tanpa_sidebar_dan_periode_hari_ini(): void
+    {
+        $this->actingAs($this->bpjs)->get(route('admin.bpjs.pelayanan'))->assertOk()
+            ->assertSee('id="side"', false)->assertSee('Mode monitor')->assertSee('data-filter', false);
+        $mon = $this->actingAs($this->bpjs)->get(route('admin.bpjs.pelayanan', ['monitor' => 1]))->assertOk()
+            ->assertDontSee('id="side"', false)->assertDontSee('class="top"', false)->assertDontSee('data-filter', false)
+            ->assertSee('class="monitor"', false)->assertSee('data-monitor', false)->assertSee('Keluar mode monitor');
+        $this->assertStringContainsString('tab/pasien?periode=hari', $mon->getContent());
+        $bulan = $this->actingAs($this->bpjs)->get(route('admin.bpjs.pelayanan', ['monitor' => 1, 'periode' => 'bulan']))->assertOk()->getContent();
+        $this->assertStringContainsString('tab/pasien?periode=bulan', $bulan);
     }
 
     public function test_kpi_masuk_pulang_sensus_alos(): void

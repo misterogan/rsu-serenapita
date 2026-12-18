@@ -82,6 +82,7 @@ class SimrsSyncStokCommand extends Command
             $maks = (float) $s['max_stok'] > 0 ? (float) $s['max_stok'] : null;
             if (isset($rows[$key])) {
                 $this->ganda++;
+                $rows[$key]['setting_ganda']++;
                 $rows[$key]['min_stok'] = $this->larger($rows[$key]['min_stok'], $min);
                 $rows[$key]['maks_stok'] = $this->larger($rows[$key]['maks_stok'], $maks);
                 continue;
@@ -101,6 +102,7 @@ class SimrsSyncStokCommand extends Command
                 'maks_stok' => $maks,
                 'harga' => $s['harganetto_ygdipakai'] === null ? null : round((float) $s['harganetto_ygdipakai'], 2),
                 'ven' => $this->cut($s['ven'], 60),
+                'setting_ganda' => 0,
                 'is_highalert' => (bool) $s['is_highalert'],
                 'is_narcotic' => (bool) $s['is_narcotic'],
                 'pakai_30hari' => round($pakai[$key] ?? 0.0, 2),

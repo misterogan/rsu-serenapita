@@ -1,17 +1,26 @@
-@extends('layouts.admin', ['current' => $full ? 'bpjs' : 'stok'])
+@extends('layouts.admin', ['current' => $full ? 'bpjs' : 'stok', 'wide' => true, 'monitor' => $monitor])
 @use('App\Services\Bpjs\PelayananReport', 'PR')
 @section('title', $full ? 'Dasbor Pelayanan & Biaya' : 'Stok Obat')
 @section('content')
-@if($full)
+@php $monUrl = route('admin.bpjs.pelayanan', ['monitor' => 1]); @endphp
+@if($monitor)
+<div class="mon-bar" data-monitor data-refresh="{{ (int) ($monitorCfg['refresh_detik'] ?? 300) }}" data-rotate="{{ (int) ($monitorCfg['rotasi_detik'] ?? 60) }}">
+  <b data-clock>{{ now()->format('H:i') }}</b><span data-asof>Data per —</span>
+  <a href="{{ route('admin.bpjs.pelayanan') }}">Keluar mode monitor</a>
+</div>
+@elseif($full)
 <x-admin-head module="bpjs" desc="Pasien datang, dirawat, dan pulang; biayanya; dan siapa yang perlu perhatian. Data dari salinan lokal SIMRS, bukan langsung dari SIMRS.">
+  <a class="btn sm" href="{{ $monUrl }}">Mode monitor</a>
   <a class="btn sm" href="{{ route('admin.bpjs.index') }}">Monitoring tier</a>
   @if($isAdmin)<a class="btn sm" href="{{ route('admin.bpjs.tier') }}">Setting tier</a>@endif
 </x-admin-head>
 @else
-<x-admin-head module="stok" desc="Obat dan alkes yang habis atau segera habis, dan batch yang mendekati kedaluwarsa. Data dari salinan lokal SIMRS, bukan langsung dari SIMRS." />
+<x-admin-head module="stok" desc="Obat dan alkes yang habis atau segera habis, dan batch yang mendekati kedaluwarsa. Data dari salinan lokal SIMRS, bukan langsung dari SIMRS.">
+  <a class="btn sm" href="{{ $monUrl }}">Mode monitor</a>
+</x-admin-head>
 @endif
 
-@if($full)
+@if($full && !$monitor)
 @php
   $f = $r->f;
   $fields = ['instalasi' => 'Instalasi', 'ruangan' => 'Ruangan', 'kelas' => 'Kelas', 'dpjp' => 'DPJP'];
@@ -20,7 +29,7 @@
   if ($f['periode'] !== 'bulan') {
       $chips[] = ['Periode', $f['periode'] === 'rentang' ? PR::rangeLabel($r->from, $r->to) : PR::PERIODS[$f['periode']], $without(['periode', 'dari', 'sampai'])];
   }
-  if ($f['penjamin'] !== 'bpjs') {
+  if ($f['penjamin'] !== $penjaminDefault) {
       $chips[] = ['Penjamin', PR::PENJAMIN[$f['penjamin']], $without(['penjamin'])];
   }
   foreach ($fields as $k => $label) {
@@ -111,6 +120,18 @@
   .st-tag{display:block;width:max-content;margin-top:3px;font-size:11px;font-weight:700}.st-tag.mut{color:var(--blue)}.st-tag.ada{color:var(--red)}
   .st-sub{display:block;font-size:11.5px;font-weight:400;color:var(--muted)}
   .st-tbl{max-height:640px;overflow:auto}.st-tbl th{position:sticky;top:0;background:var(--surface);z-index:1}
+  .st-mx td,.st-mx th{text-align:center}.st-mx th:first-child{text-align:left}.st-mx a{display:block;font-weight:700;text-decoration:none}.st-mx a.on{outline:2px solid var(--sky);border-radius:4px}
+  .st-cek{display:flex;flex-wrap:wrap;gap:14px}.st-cek a{flex:1;min-width:220px;padding:12px 14px;border:1px solid var(--line);border-radius:6px;text-decoration:none;color:inherit}.st-cek a b{display:block;font-size:22px}.st-cek a.on{border-color:var(--sky)}
+  .st-vital{border-left:4px solid #991B1B}
+  .pl-period{margin:0 0 10px}
+  .pl-month{margin:-6px 0 16px;padding:8px 12px;border:1px dashed var(--line);border-radius:6px;font-size:13px;color:var(--muted)}.pl-month b{color:var(--ink)}
+  .pl-bpjs-n{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:6px 0 12px}
+  .pl-bpjs-n div{padding:12px;border:1px solid var(--line);border-radius:6px;border-top:3px solid var(--sky)}
+  .pl-bpjs-n div.bad{border-top-color:var(--red)}.pl-bpjs-n div.warn{border-top-color:var(--amber)}
+  .pl-bpjs-n b{display:block;font-size:30px;line-height:1.1}.pl-bpjs-n small{font-size:12px;color:var(--muted);font-weight:600}
+  .mon-bar{position:fixed;top:10px;right:16px;z-index:30;display:flex;align-items:center;gap:12px;padding:6px 12px;background:var(--surface);border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 14px rgba(20,40,74,.12);font-size:14px}
+  .mon-bar b{font-size:22px;letter-spacing:.02em}.mon-bar span{color:var(--muted);font-weight:600}.mon-bar a{font-size:12px;font-weight:700}
+  body.monitor .mg-tabs{padding-right:330px}
   @media (max-width:900px){.pl-r2{grid-template-columns:repeat(2,minmax(0,1fr))}}
   @media (max-width:640px){
     .pl-fbar{padding:10px 12px}
@@ -122,7 +143,7 @@
   }
 </style>
 
-@if($full)
+@if($full && !$monitor)
 <form class="card pl-fbar" method="get" action="{{ route('admin.bpjs.pelayanan') }}" data-filter data-noload data-fkey="bpjs.pelayanan.filter.{{ auth()->id() }}">
   <div class="pl-fhead" data-fhead>
     <span class="pl-fhead-t">Filter</span>
@@ -214,5 +235,5 @@
 
 @push('scripts')
 <script src="{{ asset('vendor/chartjs/chart.umd.min.js') }}"></script>
-<script src="{{ asset('js/bpjs-pelayanan.js') }}?v=4"></script>
+<script src="{{ asset('js/bpjs-pelayanan.js') }}?v=5"></script>
 @endpush

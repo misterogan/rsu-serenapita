@@ -100,7 +100,7 @@ class StokDashboardTest extends TestCase
     public function test_akses_role_bpjs_dan_lainnya(): void
     {
         $this->actingAs($this->user(DashboardBpjsRoleSeeder::NAME))->get(route('admin.bpjs.pelayanan'))->assertOk()
-            ->assertSee('data-tab="stok"', false)->assertSee('data-tab="ringkasan"', false);
+            ->assertSee('data-tab="stok"', false)->assertSee('data-tab="pasien"', false);
         $this->get(route('admin.bpjs.pelayanan.tab', 'stok'))->assertOk();
 
         $this->actingAs($this->user('Bpjs tanpa stok', ['bpjs']))->get(route('admin.bpjs.pelayanan'))->assertOk()->assertDontSee('data-tab="stok"', false);
@@ -145,12 +145,12 @@ class StokDashboardTest extends TestCase
     {
         $this->seedStok();
         $d = $this->report(['status' => 'aman'])->data();                            // KPI tidak terpengaruh filter status
-        $this->assertSame(['habis' => 1, 'minimal' => 1, 'kritis' => 1, 'waspada' => 0, 'lewat' => 1, 'lt30' => 2], $d['kpi']);
+        $this->assertSame(['habis' => 1, 'minimal' => 1, 'kritis' => 1, 'waspada' => 0, 'lewat' => 1, 'lt30' => 2, 'vital_habis' => 0], $d['kpi']);
         $this->assertSame(['stok' => 100.0, 'dipesan' => 10.0, 'tersedia' => 90.0, 'nilai' => 100000.0], $d['totals']);   // total ikut filter: hanya Amlodipin
         $this->assertSame(['LEWAT' => 'lewat', 'HARIINI' => 'lt30', 'H29' => 'lt30', 'H30' => 'lt90', 'H90' => 'lt90'],
             array_column($d['batches'], 'kelompok_id', 'nobatch'));
         $this->assertCount(3, $d['charts']['status']['labels']);
-        $this->assertSame([60.0, 60.0, 30.0, 30.0], $d['charts']['pakai']['datasets'][0]['data']);
+        $this->assertArrayNotHasKey('pakai', $d['charts']);                          // diganti analisis ABC
         $this->assertSame(['stok' => 163.0, 'dipesan' => 10.0, 'tersedia' => 153.0, 'nilai' => 100000.0], $this->report()->data()['totals']);
         $this->assertSame(2, $this->report(['ruangan' => 'semua'])->data()['kpi']['lewat']);
     }
@@ -166,7 +166,9 @@ class StokDashboardTest extends TestCase
         $this->get(route('admin.bpjs.pelayanan'))->assertOk();
         $url = route('admin.bpjs.pelayanan.tab', ['stok', 'ruangan' => 'semua']);
         $this->get($url)->assertOk()->assertSee('Data per 09:50')->assertSee('bisa mutasi')->assertSee('perlu pengadaan')
-            ->assertSee('Saran kasar')->assertSee('cek di kartu stok')->assertSee('Di bawah minimal')->assertSee('Total Stok')->assertSee('Total Tersedia')->assertSee('LABORATORIUM')->assertDontSee('belum diperbarui');
+            ->assertSee('Saran kasar')->assertSee('cek di kartu stok')->assertSee('Di bawah minimal')->assertSee('Total Stok')->assertSee('Total Tersedia')->assertSee('LABORATORIUM')->assertDontSee('belum diperbarui')
+            ->assertSee('Nilai persediaan')->assertSee('Obat Vital perlu tindakan')->assertSee('Matriks ABC')->assertSee('Kelengkapan setting')
+            ->assertSee('Data tren mulai dikumpulkan')->assertSee('dihitung 1x')->assertDontSee('dijumlahkan apa adanya');
         $csv = $this->get(route('admin.bpjs.pelayanan.export', ['stok', 'status' => 'kritis']))->streamedContent();
         $this->assertStringContainsString('data per 2026-12-15 09:50', $csv);
         $this->assertStringContainsString('Bisoprolol', $csv);

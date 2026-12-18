@@ -3,7 +3,9 @@
 namespace App\Services\Bpjs;
 
 use App\Console\Commands\SimrsSyncKunjunganCommand;
+use App\Models\BpjsSnapshot;
 use App\Models\Setting;
+use App\Support\Fmt;
 use App\Models\SyncLog;
 use App\Models\SimrsKunjungan as K;
 use Illuminate\Database\Query\Builder;
@@ -80,7 +82,7 @@ class PelayananReport
         return ($this->today->lt($this->from) ? $this->from : $this->today)->copy();
     }
 
-    public static function fromRequest(Request $r, ?Carbon $today = null): self
+    public static function fromRequest(Request $r, ?Carbon $today = null, string $penjaminDefault = 'bpjs'): self
     {
         $today = ($today ?? Carbon::today())->copy()->startOfDay();
         $periode = array_key_exists((string) $r->query('periode'), self::PERIODS) ? (string) $r->query('periode') : 'bulan';
@@ -95,7 +97,7 @@ class PelayananReport
 
         return new self([
             'periode' => $periode,
-            'penjamin' => array_key_exists((string) $r->query('penjamin'), self::PENJAMIN) ? (string) $r->query('penjamin') : 'bpjs',
+            'penjamin' => array_key_exists((string) $r->query('penjamin'), self::PENJAMIN) ? (string) $r->query('penjamin') : $penjaminDefault,
             'instalasi' => $id('instalasi'), 'ruangan' => $id('ruangan'), 'kelas' => $id('kelas'), 'dpjp' => $id('dpjp'),
         ], $from, $to, $today);
     }
@@ -413,6 +415,99 @@ class PelayananReport
             ],
             'empty' => ! $visits->count() && ! $masuk->count() && ! $pulang->count() && ! array_filter($census),
         ];
+    }
+
+    // ---------------------------------------------------------------- ringkasan pasien
+
+    /**
+     * KPI Ringkasan Pasien. Kunjungan = visits() (tanpa batal); RJ/IGD menurut instalasi pendaftaran (sama dengan Laporan Kunjungan SIMRS).
+     * RI masuk = admisi menurut tgl_admisi (rumus kpis()); rujuk RI = kunjungan dengan status periksa 433.
+     */
+    public function pasienKpis(Carbon $from, Carbon $to): array
+    {
+        $inst = $this->visits($from, $to)->selectRaw('instalasi_id, COUNT(*) AS n')->groupBy('instalasi_id')->pluck('n', 'instalasi_id');
+        $masuk = $this->between($this->base()->whereNotNull('pasienadmisi_id'), 'tgl_admisi', $from, $to);
+        $kasir = $this->kasirKpis($from, $to);
+        $rj = (int) ($inst[K::RJ] ?? 0);
+        $igd = (int) ($inst[K::IGD] ?? 0);
+
+        return [
+            'kunjungan' => (int) $inst->sum(), 'rj' => $rj, 'igd' => $igd, 'lainnya' => (int) $inst->sum() - $rj - $igd,
+            'daftar_ri' => (int) ($inst[K::RI] ?? 0),
+            'masuk' => (int) (clone $masuk)->distinct()->count('pasienadmisi_id'),
+            'rujuk_ri' => $this->visits($from, $to)->where('status_periksa', K::STATUS_RUJUK_RI)->count(),
+            'transaksi' => $kasir['transaksi'], 'nilai' => $kasir['nilai'],
+        ];
+    }
+
+    /** Donut dengan total di tengah; legend berisi jumlah dan persen. */
+    public static function donut(array $map, string $label, array $colors, string $center, bool $money = false): array
+    {
+        $total = array_sum($map);
+        $fmt = fn ($v) => $money ? Fmt::rps($v, 1) : Fmt::n($v);
+
+        return ['type' => 'doughnut', 'money' => $money, 'center' => ['value' => $fmt($total), 'label' => $center],
+            'labels' => array_map(fn ($k, $v) => $k.' — '.$fmt($v).' ('.($total > 0 ? Fmt::n($v / $total * 100, $v / $total < 0.1 && $v > 0 ? 1 : 0) : 0).'%)', array_keys($map), $map),
+            'datasets' => [['label' => $label, 'data' => array_values($map), 'colors' => array_values($colors)]]];
+    }
+
+    public function ringkasanPasien(): array
+    {
+        $end = $this->periodEnd();
+        $bayar = fn ($id) => match ((int) $id) { K::BPJS => 'BPJS', K::UMUM => 'UMUM', default => 'Lainnya' };
+        $jenis = fn ($id) => match ((int) $id) { K::RJ => 'Rawat Jalan', K::IGD => 'IGD', default => 'Lainnya' };
+        $kpi = $this->pasienKpis($this->from, $end);
+
+        $cb = ['BPJS' => 0, 'UMUM' => 0, 'Lainnya' => 0];
+        foreach ($this->visits()->selectRaw('carabayar_id, COUNT(*) AS n')->groupBy('carabayar_id')->get() as $v) {
+            $cb[$bayar($v->carabayar_id)] += (int) $v->n;
+        }
+        $jn = ['Rawat Jalan' => $kpi['rj'], 'IGD' => $kpi['igd'], 'Lainnya' => $kpi['lainnya']];
+
+        $days = $this->days();
+        $daily = [];
+        foreach ($this->visits()->selectRaw('DATE(tgl_pendaftaran) AS d, carabayar_id, COUNT(*) AS n')->groupByRaw('DATE(tgl_pendaftaran), carabayar_id')->get() as $v) {
+            $k = $bayar($v->carabayar_id);
+            $daily[$k][substr($v->d, 0, 10)] = ($daily[$k][substr($v->d, 0, 10)] ?? 0) + (int) $v->n;
+        }
+        $colors = ['BPJS' => '#16a34a', 'UMUM' => '#2563eb', 'Lainnya' => self::OTHER_COLOR];
+        $harian = ['type' => 'line', 'stacked' => true, 'labels' => array_map(fn ($d) => Carbon::parse($d)->translatedFormat('d M'), $days), 'datasets' => []];
+        foreach ($colors as $k => $c) {
+            if ($k !== 'Lainnya' || ! empty($daily[$k])) {
+                $harian['datasets'][] = ['label' => $k, 'color' => $c, 'data' => array_map(fn ($d) => (int) ($daily[$k][$d] ?? 0), $days)];
+            }
+        }
+
+        $poli = $this->visits()->selectRaw('ruangan_daftar_id, MAX(ruangan_daftar_nama) AS nama, COUNT(*) AS n')
+            ->groupBy('ruangan_daftar_id')->orderByDesc('n')->orderBy('ruangan_daftar_id')->limit(10)->get();
+        $diag = array_values(array_filter($this->topDiagnoses(10), fn ($d) => $d['kode'] !== null));
+        $snap = BpjsSnapshot::query()->get(['status', 'pembanding']);
+
+        $bulan = null;
+        if ($this->f['periode'] === 'hari') {
+            $m = new self(['periode' => 'bulan'] + $this->f, $this->today->copy()->startOfMonth(), $this->today->copy()->endOfMonth(), $this->today);
+            $bulan = $m->pasienKpis($m->from, $m->periodEnd()) + ['from' => $m->from, 'to' => $m->periodEnd()];
+        }
+
+        return [
+            'kpi' => $kpi + ['dirawat' => $this->nowInpatient()],
+            'prev' => $this->pasienKpis($this->prevFrom, $this->prevTo),
+            'bulan' => $bulan,
+            'kasirSynced' => self::kasirSynced(),
+            'bpjs' => [
+                'aktif' => $snap->count(), 'atas' => $snap->where('status', 'merah')->count(), 'antara' => $snap->where('status', 'kuning')->count(),
+                'inacbg' => $snap->where('pembanding', 'inacbg')->count(),
+            ],
+            'charts' => [
+                'carabayar' => self::donut($cb, 'Kunjungan', $colors, 'kunjungan'),
+                'jenis' => self::donut($jn, 'Kunjungan', ['#2563eb', '#f97316', self::OTHER_COLOR], 'kunjungan'),
+                'harian' => $harian,
+                'poli' => ['type' => 'bar', 'horizontal' => true, 'labels' => $poli->map(fn ($p) => $p->nama ?: 'Lainnya')->all(),
+                    'datasets' => [['label' => 'Kunjungan', 'color' => '#2563eb', 'data' => $poli->map(fn ($p) => (int) $p->n)->all()]]],
+                'diagnosa' => $diag ? ['type' => 'bar', 'horizontal' => true, 'labels' => array_map(fn ($d) => $d['kode'].' '.mb_strimwidth((string) $d['nama'], 0, 40, '…'), $diag),
+                    'datasets' => [['label' => 'Pasien pulang', 'color' => '#7c3aed', 'data' => array_column($diag, 'jumlah')]]] : null,
+            ],
+        ] + self::freshness();
     }
 
     // ---------------------------------------------------------------- pasien pulang

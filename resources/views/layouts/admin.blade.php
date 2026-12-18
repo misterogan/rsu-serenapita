@@ -3,6 +3,8 @@
   $current = $current ?? request()->segment(2);
   $lcCount = $me->canModule('livechat') ? \App\Models\ChatConversation::where('status', 'menunggu')->count() : 0;
   $routeFor = fn ($k) => url('admin/'.$k);
+  $wide = $wide ?? false;        // tanpa max-width (dasbor layar lebar)
+  $monitor = $monitor ?? false;  // mode monitor: tanpa sidebar dan topbar
 @endphp
 <!DOCTYPE html>
 <html lang="id">
@@ -14,9 +16,9 @@
 <title>@yield('title', 'Backoffice') · {{ $brand['profile']['name'] }}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="{{ asset('css/admin.css') }}?v=17">
+<link rel="stylesheet" href="{{ asset('css/admin.css') }}?v=18">
 </head>
-<body data-lc-count="{{ $me->canModule('livechat') ? route('admin.livechat.count', [], false) : '' }}">
+<body @if($monitor) class="monitor" @endif data-lc-count="{{ $me->canModule('livechat') ? route('admin.livechat.count', [], false) : '' }}">
 <div id="loader" role="status" aria-hidden="true"><div class="ld-card">
   <div class="ld-logo">@include('partials.logo-mark', ['size' => 60])</div>
   <svg class="ld-ecg" viewBox="0 0 200 46" aria-hidden="true"><path class="base" d="M0 25h50l8-14 10 30 10-38 9 30 7-8h106"/><path class="trace" d="M0 25h50l8-14 10 30 10-38 9 30 7-8h106"/></svg>
@@ -24,6 +26,7 @@
 </div></div>
 
 <div class="app">
+  @unless($monitor)
   <aside class="side" id="side">
     <a class="side-logo" href="{{ route('admin.home') }}">
       @if($brand['logoDark'])<img src="{{ $brand['logoDark'] }}" alt="">@else @include('partials.logo-mark', ['size' => 36]) @endif
@@ -67,7 +70,9 @@
       <form method="post" action="{{ route('admin.logout') }}">@csrf<button title="Keluar" aria-label="Keluar"><svg class="i" viewBox="0 0 24 24"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></svg></button></form>
     </div>
   </aside>
+  @endunless
   <div>
+    @unless($monitor)
     <header class="top">
       <button class="burger" id="burger" aria-label="Buka menu"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
       <div class="top-acts">
@@ -76,7 +81,8 @@
         <a class="btn sm" href="{{ route('home') }}" target="_blank" rel="noopener"><svg class="i" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/></svg>Lihat situs</a>
       </div>
     </header>
-    <main class="content">
+    @endunless
+    <main class="content{{ $wide ? ' wide' : '' }}">
       @if(session('ok'))<div class="flash ok" role="status">{{ session('ok') }}</div>@endif
       @if(session('err'))<div class="flash err" role="alert">{{ session('err') }}</div>@endif
       @if($errors->any())<div class="flash err" role="alert">{{ $errors->first() }}@if($errors->count() > 1) (dan {{ $errors->count() - 1 }} kesalahan lain)@endif</div>@endif

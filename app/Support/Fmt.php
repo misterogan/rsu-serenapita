@@ -16,14 +16,14 @@ class Fmt
     }
 
     /** Rupiah ringkas: Rp 1,2 M / Rp 345 jt. */
-    public static function rps($v): string
+    public static function rps($v, int $mDec = 2): string
     {
         $v = (float) $v;
         $a = abs($v);
         $s = $v < 0 ? '−' : '';
 
         return match (true) {
-            $a >= 1e9 => $s.'Rp '.number_format($a / 1e9, 2, ',', '.').' M',
+            $a >= 1e9 => $s.'Rp '.number_format($a / 1e9, $mDec, ',', '.').' M',
             $a >= 1e6 => $s.'Rp '.number_format($a / 1e6, 1, ',', '.').' jt',
             default => $s.'Rp '.number_format($a, 0, ',', '.'),
         };

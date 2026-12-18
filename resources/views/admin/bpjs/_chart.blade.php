@@ -1,8 +1,8 @@
-{{-- Satu grafik: $title, $chart (labels/datasets), $src (keterangan sumber), opsional $tall. Tinggi kartu seragam per baris grid. --}}
+{{-- Satu grafik: $title, $chart (labels/datasets), $src (keterangan sumber), opsional $tall, $span (2 kolom di layar lebar). Tinggi kartu seragam per baris grid. --}}
 @php
   $hasData = !empty($chart['labels']) && collect($chart['datasets'] ?? [])->contains(fn ($d) => collect($d['data'] ?? [])->filter(fn ($v) => $v)->isNotEmpty());
 @endphp
-<div class="card mg-card pl-chart">
+<div class="card mg-card pl-chart{{ !empty($span) ? ' pl-span2' : '' }}">
   <div class="pl-chart-h">
     <h2>{{ $title }}</h2>
     <p class="pl-src">Sumber: {{ $src }}</p>

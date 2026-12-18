@@ -14,6 +14,8 @@ class SimrsKunjungan extends Model
     public const RI = 3;
     /** pendaftaran_t.status_periksa = Pulang. */
     public const STATUS_PULANG = '4';
+    /** pendaftaran_t.status_periksa = Rujuk rawat inap. */
+    public const STATUS_RUJUK_RI = '433';
 
     protected $table = 'simrs_kunjungan';
 
