@@ -1,4 +1,4 @@
-{{-- Kartu KPI: $label, $value (sudah diformat), opsional $icon, $note, $pasien (jumlah orang unik; null = belum tersinkron), $sub (teks di bawah angka).
+{{-- Kartu KPI: $label, $value (sudah diformat), opsional $title (tooltip angka penuh), opsional $icon, $note, $pasien (jumlah orang unik; null = belum tersinkron), $sub (teks di bawah angka).
      Pembanding: 'compare' => true dengan $cur/$base; $upGood false bila naik itu buruk (tagihan, lama rawat). --}}
 @php
   $cmp = !empty($compare);
@@ -22,7 +22,7 @@
     <small>{{ $label }}</small>
     @if(!empty($icon) && isset($paths[$icon]))<svg class="pl-ico" viewBox="0 0 24 24" aria-hidden="true">{!! $paths[$icon] !!}</svg>@endif
   </div>
-  <b>{{ $value }}</b>
+  <b{!! isset($title) ? ' title="'.e($title).'"' : '' !!}>{{ $value }}</b>
   @isset($pasien)<span>dari {{ \App\Support\Fmt::n($pasien) }} pasien</span>@endisset
   @isset($sub)<span>{{ $sub }}</span>@endisset
   <span>

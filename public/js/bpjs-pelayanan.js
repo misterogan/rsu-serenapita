@@ -98,6 +98,9 @@
   document.addEventListener("click", function (e) {
     var retry = e.target.closest("[data-retry]");
     if (retry) { load(retry.closest(".mg-panel")); return; }
+    /* Tautan filter di dalam panel (matriks ABC × VEN, kelengkapan setting): muat ulang panelnya saja. */
+    var pl = e.target.closest("a[data-panel-link]");
+    if (pl && pl.closest(".mg-panel")) { e.preventDefault(); var p = pl.closest(".mg-panel"); p.dataset.src = pl.href; p.dataset.loaded = ""; load(p); return; }
     var keep = e.target.closest("a[data-keep-hash]");
     if (keep && location.hash) keep.href = keep.href.split("#")[0] + location.hash;
   });
