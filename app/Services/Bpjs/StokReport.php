@@ -48,6 +48,7 @@ class StokReport
     public function data(): array
     {
         $rows = $this->rows();
+        $sum = fn (string $k) => round(array_sum(array_column($rows, $k)), 2);
         $batches = $this->batches();
         $count = $this->inRoom($this->matched())->countBy('status');
         $group = collect($batches)->countBy('kelompok_id');
@@ -56,34 +57,41 @@ class StokReport
             'f' => $this->f,
             'jenisOptions' => $this->all()->pluck('jenis')->filter()->unique()->sort()->values()->all(),
             'kpi' => [
-                'habis' => $count[StokStatus::HABIS] ?? 0, 'kritis' => $count[StokStatus::KRITIS] ?? 0, 'waspada' => $count[StokStatus::WASPADA] ?? 0,
+                'habis' => $count[StokStatus::HABIS] ?? 0, 'minimal' => $count[StokStatus::MINIMAL] ?? 0, 'kritis' => $count[StokStatus::KRITIS] ?? 0, 'waspada' => $count[StokStatus::WASPADA] ?? 0,
                 'lewat' => $group['lewat'] ?? 0, 'lt30' => $group['lt30'] ?? 0,
             ],
             'charts' => ['status' => $this->statusChart(), 'pakai' => $this->usageChart()],
             'rows' => array_slice($rows, 0, self::MAX_ROWS), 'total' => count($rows),
+            // Seperti baris total layar Informasi Stok SIMRS: dijumlahkan apa adanya walau satuan berbeda.
+            'totals' => ['stok' => $sum('stok'), 'dipesan' => $sum('dipesan'), 'tersedia' => $sum('tersedia'), 'nilai' => $sum('nilai')],
             'batches' => array_slice($batches, 0, self::MAX_ROWS), 'batchTotal' => count($batches),
         ] + self::freshness();
     }
 
-    /** Tabel utama: sisa hari terkecil dulu, yang tidak bergerak di akhir. */
+    /** Tabel utama: menurut prioritas status, lalu sisa hari terkecil. Stok Gudang/Central yang dipakai = tersedia (bukan stok total). */
     public function rows(): array
     {
-        $stok = $this->all()->groupBy('obatalkes_id')->map(fn ($g) => $g->pluck('stok', 'ruangan_id'));
+        $stok = $this->all()->groupBy('obatalkes_id')->map(fn ($g) => $g->pluck('tersedia', 'ruangan_id'));
+        $prio = array_flip(array_keys(StokStatus::LABELS));
         $gudangId = (int) config('serenapita.stok.ruangan_gudang');
         $centralId = (int) config('serenapita.stok.ruangan_central');
 
         return $this->inRoom($this->matched())
             ->when($this->f['status'], fn ($c, $s) => $c->where('status', $s))
-            ->sort(fn ($a, $b) => [$a['sisa_hari'] ?? INF, -$a['per_hari'], $a['nama']] <=> [$b['sisa_hari'] ?? INF, -$b['per_hari'], $b['nama']])
+            ->sort(fn ($a, $b) => [$prio[$a['status']] ?? 99, $a['sisa_hari'] ?? INF, -$a['per_hari'], $a['nama']]
+                <=> [$prio[$b['status']] ?? 99, $b['sisa_hari'] ?? INF, -$b['per_hari'], $b['nama']])
             ->map(function (array $s) use ($stok, $gudangId, $centralId) {
                 $gudang = $stok[$s['obatalkes_id']][$gudangId] ?? 0.0;
                 $central = $stok[$s['obatalkes_id']][$centralId] ?? 0.0;
 
+                $min = (float) $s['min_stok'];
+
                 return $s + [
-                    'status_label' => StokStatus::LABELS[$s['status']],
+                    'status_label' => StokStatus::LABELS[$s['status']] ?? $s['status'],
+                    'nilai' => $s['harga'] === null ? null : round($s['stok'] * $s['harga'], 2),
                     'stok_gudang' => $gudang,
-                    'tindakan' => StokStatus::tindakan((int) $s['ruangan_id'], $s['status'], $s['per_hari'], $gudang),
-                    'saran' => StokStatus::saran($s['per_hari'], $central + $gudang),
+                    'tindakan' => StokStatus::tindakan((int) $s['ruangan_id'], $s['status'], $s['per_hari'], $gudang, max(0.0, $min - $s['tersedia'])),
+                    'saran' => StokStatus::saran($s['per_hari'], $central + $gudang, $min),
                 ];
             })->values()->all();
     }

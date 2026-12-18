@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use Throwable;
 
-/** Salin saldo stok dan batch dari SIMRS (hanya SELECT) ke tabel lokal. Isi diganti penuh; bila gagal, data lama dipertahankan. */
+/** Salin stok (view infostokobatalkes_v, sama dengan layar Informasi Stok SIMRS), pemakaian, dan batch dari SIMRS (hanya SELECT) ke tabel lokal. Isi diganti penuh; bila gagal, data lama dipertahankan. */
 class SimrsSyncStokCommand extends Command
 {
     public const LOG_PREFIX = 'Stok SIMRS: ';
@@ -31,7 +31,7 @@ class SimrsSyncStokCommand extends Command
         $now = Carbon::now();
         try {
             $data = $repo->fetchStok($now->copy()->subDays((int) config('serenapita.stok.pemakaian_hari')));
-            $stok = $this->buildStok($data['stok'], $now);
+            $stok = $this->buildStok($data['stok'], $data['pakai'], $now);
             if (! $stok) {
                 throw new RuntimeException('SIMRS tidak mengembalikan data stok (0 baris).');
             }
@@ -59,37 +59,53 @@ class SimrsSyncStokCommand extends Command
         return self::SUCCESS;
     }
 
-    protected function buildStok(array $data, Carbon $now): array
+    /** Satu baris per baris view (ruangan × obat); angka stok tidak diubah. Baris ganda di view dijumlahkan agar kunci unik tetap aman. */
+    protected function buildStok(array $data, array $pakaiRows, Carbon $now): array
     {
+        $pakai = [];
+        foreach ($pakaiRows as $p) {
+            $pakai[(int) $p['ruangan_id'].'-'.(int) $p['obatalkes_id']] = (float) $p['pakai'];
+        }
         $rows = [];
         foreach ($data as $s) {
-            $stok = round((float) $s['stok'], 2);
-            $pakai = round((float) $s['pakai'], 2);
-            $ev = StokStatus::evaluate($stok, $pakai);
-            if ($ev['status'] === null) {
-                continue; // stok kosong dan tidak dipakai: bukan obat yang perlu dipantau
+            $key = (int) $s['ruangan_id'].'-'.(int) $s['obatalkes_id'];
+            $qty = ['stok' => (float) $s['qty_stok'], 'dipesan' => (float) $s['qty_dipesan'], 'tersedia' => (float) $s['qty_tersedia']];
+            if (isset($rows[$key])) {
+                foreach ($qty as $k => $v) {
+                    $rows[$key][$k] += $v;
+                }
+                continue;
             }
-            $rows[] = [
+            $rows[$key] = $qty + [
                 'ruangan_id' => (int) $s['ruangan_id'],
                 'ruangan_nama' => $this->cut($s['ruangan_nama'], 120),
                 'obatalkes_id' => (int) $s['obatalkes_id'],
                 'kode' => $this->cut($s['obatalkes_kode'], 60),
                 'nama' => $this->cut($s['obatalkes_nama'], 255),
                 'jenis' => $this->cut($s['jenisobatalkes_nama'], 120),
-                'satuan' => $this->cut($s['satuanunit_nama'], 60),
-                'stok' => $stok,
-                'pakai_30hari' => $pakai,
-                'per_hari' => round($ev['per_hari'], 4),
-                'sisa_hari' => $ev['sisa_hari'] === null ? null : round($ev['sisa_hari'], 2),
-                'status' => $ev['status'],
-                'minimalstok' => (float) $s['minimalstok'] > 0 ? (float) $s['minimalstok'] : null,
+                'satuan' => $this->cut($s['satuankecil_nama'], 60),
+                'min_stok' => (float) $s['min_stok'] > 0 ? (float) $s['min_stok'] : null,
+                'maks_stok' => (float) $s['max_stok'] > 0 ? (float) $s['max_stok'] : null,
+                'harga' => $s['harganetto_ygdipakai'] === null ? null : round((float) $s['harganetto_ygdipakai'], 2),
+                'ven' => $this->cut($s['ven'], 60),
                 'is_highalert' => (bool) $s['is_highalert'],
                 'is_narcotic' => (bool) $s['is_narcotic'],
+                'pakai_30hari' => round($pakai[$key] ?? 0.0, 2),
                 'synced_at' => $now->toDateTimeString(),
             ];
         }
+        foreach ($rows as &$r) {
+            foreach (['stok', 'dipesan', 'tersedia'] as $k) {
+                $r[$k] = round($r[$k], 2);
+            }
+            $ev = StokStatus::evaluate($r['tersedia'], $r['pakai_30hari'], (float) $r['min_stok']);
+            $r['per_hari'] = round($ev['per_hari'], 4);
+            $r['sisa_hari'] = $ev['sisa_hari'] === null ? null : round($ev['sisa_hari'], 2);
+            $r['status'] = $ev['status'];
+        }
+        unset($r);
 
-        return $rows;
+        return array_values($rows);
     }
 
     protected function buildBatch(array $data, Carbon $now): array

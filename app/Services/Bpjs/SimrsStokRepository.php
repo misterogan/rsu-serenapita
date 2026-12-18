@@ -5,34 +5,35 @@ namespace App\Services\Bpjs;
 use Illuminate\Support\Carbon;
 
 /**
- * Baca saldo stok obat/alkes dari SIMRS (hanya SELECT), rumus sama dengan view infostokobatalkes_v.
- * stokobatalkes_t SENGAJA tidak disaring is_deleted/is_active: batch induk menjadi is_active = false setelah dipakai,
- * sehingga penyaringan membuat saldo minus. Jangan memakai stokobatalkes_r.qty_sisa (rekap usang).
+ * Baca stok obat/alkes dari SIMRS (hanya SELECT).
+ * Daftar dan angka stok (total, dipesan, tersedia, min, maks, harga) diambil APA ADANYA dari view infostokobatalkes_v,
+ * yang juga dipakai layar Informasi Stok SIMRS; view itu sudah menyaring obat aktif dan menghitung stok dipesan.
+ * Jangan menambah filter atau menghitung saldo sendiri di sini, agar angka tetap sama dengan layar SIMRS.
+ * Pemakaian dan batch dari stokobatalkes_t SENGAJA tanpa filter is_deleted/is_active: batch induk menjadi is_active = false
+ * setelah dipakai, sehingga penyaringan membuat saldo minus. Jangan memakai stokobatalkes_r.qty_sisa (rekap usang).
  */
 class SimrsStokRepository extends SimrsBpjsRepository
 {
     protected const SALDO = 'SUM(COALESCE(s.qtystok_in, 0) - COALESCE(s.qtystok_out, 0))';
 
-    /** @return array{stok: list<array>, batch: list<array>} */
+    /** @return array{stok: list<array>, pakai: list<array>, batch: list<array>} */
     public function fetchStok(Carbon $pakaiSejak): array
     {
         $db = $this->db();
         $this->prepare($db);
 
-        $stok = $db->select('SELECT x.ruangan_id, r.ruangan_nama, x.obatalkes_id, o.obatalkes_kode, o.obatalkes_nama,
-                j.jenisobatalkes_nama, u.satuanunit_nama, o.minimalstok, o.is_highalert, o.is_narcotic, x.stok, x.pakai
-            FROM (
-                SELECT s.ruangan_id, s.obatalkes_id, '.self::SALDO.' AS stok,
-                    SUM(CASE WHEN s.tglstok_out >= ? THEN COALESCE(s.qtystok_out, 0) ELSE 0 END) AS pakai
-                FROM stokobatalkes_t s
-                WHERE s.ruangan_id IS NOT NULL
-                GROUP BY s.ruangan_id, s.obatalkes_id
-            ) x
-            JOIN obatalkes_m o ON o.obatalkes_id = x.obatalkes_id
-            LEFT JOIN ruangan_m r ON r.ruangan_id = x.ruangan_id
-            LEFT JOIN jenisobatalkes_m j ON j.jenisobatalkes_id = o.jenisobatalkes_id
-            LEFT JOIN satuanunit_m u ON u.satuanunit_id = o.satuankecil_id
-            WHERE COALESCE(o.is_deleted, false) = false', [$pakaiSejak->toDateTimeString()]);
+        // LEFT JOIN hanya menambah atribut (VEN, high alert, narkotika); tidak boleh mengurangi baris view.
+        $stok = $db->select('SELECT v.ruangan_id, v.ruangan_nama, v.obatalkes_id, v.obatalkes_kode, v.obatalkes_nama, v.jenisobatalkes_nama,
+                v.satuankecil_nama, v.qty_stok, v.qty_dipesan, v.qty_tersedia, v.min_stok, v.max_stok, v.harganetto_ygdipakai,
+                l.lookup_name AS ven, o.is_highalert, o.is_narcotic
+            FROM infostokobatalkes_v v
+            LEFT JOIN obatalkes_m o ON o.obatalkes_id = v.obatalkes_id
+            LEFT JOIN lookup_m l ON CAST(l.lookup_id AS TEXT) = o.ven');
+
+        $pakai = $db->select('SELECT s.ruangan_id, s.obatalkes_id, SUM(COALESCE(s.qtystok_out, 0)) AS pakai
+            FROM stokobatalkes_t s
+            WHERE s.tglstok_out >= ?
+            GROUP BY s.ruangan_id, s.obatalkes_id', [$pakaiSejak->toDateTimeString()]);
 
         $batch = $db->select('SELECT x.ruangan_id, x.obatalkes_id, o.obatalkes_nama, x.nobatch, x.tglkadaluarsa, x.sisa
             FROM (
@@ -45,6 +46,6 @@ class SimrsStokRepository extends SimrsBpjsRepository
             JOIN obatalkes_m o ON o.obatalkes_id = x.obatalkes_id
             WHERE COALESCE(o.is_deleted, false) = false');
 
-        return ['stok' => array_map(fn ($r) => (array) $r, $stok), 'batch' => array_map(fn ($r) => (array) $r, $batch)];
+        return ['stok' => array_map(fn ($r) => (array) $r, $stok), 'pakai' => array_map(fn ($r) => (array) $r, $pakai), 'batch' => array_map(fn ($r) => (array) $r, $batch)];
     }
 }

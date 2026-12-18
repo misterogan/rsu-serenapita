@@ -2,33 +2,39 @@
 
 namespace App\Services\Bpjs;
 
-/** Rumus stok obat/alkes: pemakaian per hari, sisa hari, status, tindak lanjut, dan saran jumlah. Ambang di config serenapita.stok. */
+/** Rumus stok obat/alkes: pemakaian per hari, sisa hari, status, tindak lanjut, dan saran jumlah. Ambang di config serenapita.stok; stok minimal dari view SIMRS. */
 class StokStatus
 {
     public const HABIS = 'habis';
+    public const MINIMAL = 'minimal';
     public const KRITIS = 'kritis';
     public const WASPADA = 'waspada';
     public const AMAN = 'aman';
     public const DIAM = 'diam';
 
-    public const LABELS = [self::HABIS => 'Habis', self::KRITIS => 'Kritis', self::WASPADA => 'Waspada', self::AMAN => 'Aman', self::DIAM => 'Tidak bergerak'];
-    public const COLORS = [self::HABIS => '#991b1b', self::KRITIS => '#ef4444', self::WASPADA => '#f59e0b', self::AMAN => '#16a34a', self::DIAM => '#94a3b8'];
+    /** Urutan = prioritas status. */
+    public const LABELS = [self::HABIS => 'Habis', self::MINIMAL => 'Di bawah minimal', self::KRITIS => 'Kritis', self::WASPADA => 'Waspada',
+        self::AMAN => 'Aman', self::DIAM => 'Tidak bergerak'];
+    public const COLORS = [self::HABIS => '#991b1b', self::MINIMAL => '#c2410c', self::KRITIS => '#ef4444', self::WASPADA => '#f59e0b',
+        self::AMAN => '#16a34a', self::DIAM => '#94a3b8'];
 
     public const MUTASI = 'bisa mutasi';
     public const PENGADAAN = 'perlu pengadaan';
 
     /**
-     * @return array{per_hari: float, sisa_hari: ?float, status: ?string} status null = stok kosong dan tidak dipakai (tidak perlu ditampilkan)
+     * Status dari stok tersedia (stok total − dipesan, angka view SIMRS) dan pemakaian sekian hari.
+     * Prioritas: Habis → Di bawah minimal → Kritis → Waspada → Aman → Tidak bergerak.
+     *
+     * @return array{per_hari: float, sisa_hari: ?float, status: string}
      */
-    public static function evaluate(float $stok, float $pakai): array
+    public static function evaluate(float $tersedia, float $pakai, float $minStok = 0): array
     {
         $perHari = max(0.0, $pakai) / (int) config('serenapita.stok.pemakaian_hari');
-        if ($perHari <= 0) {
-            return ['per_hari' => 0.0, 'sisa_hari' => null, 'status' => $stok > 0 ? self::DIAM : null];
-        }
-        $sisa = max(0.0, $stok) / $perHari;
+        $sisa = $perHari > 0 ? max(0.0, $tersedia) / $perHari : null;
         $status = match (true) {
-            $stok <= 0 => self::HABIS,
+            $perHari > 0 && $tersedia <= 0 => self::HABIS,
+            $minStok > 0 && $tersedia < $minStok => self::MINIMAL,
+            $sisa === null => self::DIAM,
             $sisa < config('serenapita.stok.kritis_hari') => self::KRITIS,
             $sisa < config('serenapita.stok.waspada_hari') => self::WASPADA,
             default => self::AMAN,
@@ -37,19 +43,23 @@ class StokStatus
         return ['per_hari' => $perHari, 'sisa_hari' => $sisa, 'status' => $status];
     }
 
-    /** Hanya untuk Farmasi Central yang habis/kritis: cukupkah stok Gudang untuk pemakaian sebanyak ambang kritis? */
-    public static function tindakan(int $ruanganId, string $status, float $perHari, float $stokGudang): ?string
+    /**
+     * Hanya untuk Farmasi Central yang habis/di bawah minimal/kritis: cukupkah stok TERSEDIA Gudang untuk pemakaian sebanyak
+     * ambang kritis (dan untuk menutup kekurangan dari stok minimal)?
+     */
+    public static function tindakan(int $ruanganId, string $status, float $perHari, float $gudangTersedia, float $kurangMinimal = 0): ?string
     {
-        if ($ruanganId !== (int) config('serenapita.stok.ruangan_central') || ! in_array($status, [self::HABIS, self::KRITIS], true)) {
+        if ($ruanganId !== (int) config('serenapita.stok.ruangan_central') || ! in_array($status, [self::HABIS, self::MINIMAL, self::KRITIS], true)) {
             return null;
         }
+        $butuh = max($perHari * config('serenapita.stok.kritis_hari'), $kurangMinimal);
 
-        return round($stokGudang, 2) >= round($perHari * config('serenapita.stok.kritis_hari'), 2) ? self::MUTASI : self::PENGADAAN;
+        return $gudangTersedia > 0 && round($gudangTersedia, 2) >= round($butuh, 2) ? self::MUTASI : self::PENGADAAN;
     }
 
-    /** Saran kasar: kebutuhan beberapa hari ke depan dikurangi stok Farmasi Central + Gudang, dibulatkan ke atas. */
-    public static function saran(float $perHari, float $stokTotal): int
+    /** Saran kasar: kebutuhan beberapa hari ke depan (minimal sebesar stok minimal) dikurangi stok tersedia Farmasi Central + Gudang, dibulatkan ke atas. */
+    public static function saran(float $perHari, float $tersediaTotal, float $minStok = 0): int
     {
-        return (int) max(0, ceil(round($perHari * config('serenapita.stok.saran_hari') - $stokTotal, 2)));
+        return (int) max(0, ceil(round(max($perHari * config('serenapita.stok.saran_hari'), $minStok) - $tersediaTotal, 2)));
     }
 }
