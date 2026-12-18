@@ -113,13 +113,22 @@ class SimrsStokRepositoryTest extends TestCase
         $this->assertEqualsCanonicalizing([['A1', 30.0], ['A2', 5.0]], SimrsStokBatch::get()->map(fn ($b) => [$b->nobatch, $b->sisa])->all());
     }
 
-    public function test_baris_ganda_di_view_dijumlahkan(): void
+    public function test_baris_ganda_view_tidak_dijumlahkan(): void
     {
         $this->bindRepo();
-        $this->viewRow(9, 1, 'Parasetamol', 10, 1, 9);
+        // konfigrak_m dobel: qty sama di kedua baris, min/maks berbeda
+        $this->viewRow(9, 1, 'Parasetamol', 40, 5, 35, 10, 80, 500);
+        $this->viewRow(9, 1, 'Parasetamol', 40, 5, 35, 0, 0, 500);
         $this->artisan('simrs:sync-stok')->assertSuccessful();
+
         $s = SimrsStok::where(['ruangan_id' => 9, 'obatalkes_id' => 1])->firstOrFail();
-        $this->assertSame([50.0, 6.0, 44.0], [$s->stok, $s->dipesan, $s->tersedia]);
+        $this->assertSame([40.0, 5.0, 35.0, 10.0, 100.0], [$s->stok, $s->dipesan, $s->tersedia, $s->min_stok, $s->maks_stok]);
+        $this->assertSame(5, SimrsStok::count());
+        $this->assertSame(260.0, (float) SimrsStok::sum('stok'));
+        $this->assertStringContainsString('2 baris ganda view', SyncLog::latest('id')->value('message'));
+
+        $this->artisan('simrs:sync-stok')->assertSuccessful();                          // tetap dicatat walau sync sebelumnya < 1 jam
+        $this->assertSame(2, SyncLog::where('message', 'like', '%baris ganda%')->count());
     }
 
     public function test_sync_mengganti_isi_penuh_dan_gagal_mempertahankan_data_lama(): void
