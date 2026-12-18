@@ -35,6 +35,7 @@ class SimrsSyncStokCommand extends Command
         $this->ganda = 0;
         try {
             $data = $repo->fetchStok($now->copy()->subDays((int) config('serenapita.stok.pemakaian_hari')));
+            $dibaca = count($data['stok']);
             $stok = $this->buildStok($data['stok'], $data['pakai'], $now);
             if (! $stok) {
                 throw new RuntimeException('SIMRS tidak mengembalikan data stok (0 baris).');
@@ -56,7 +57,7 @@ class SimrsSyncStokCommand extends Command
 
             return self::FAILURE;
         }
-        $msg = count($stok).' saldo stok dan '.count($batch).' batch diperbarui'
+        $msg = $dibaca.' baris view dibaca, '.count($stok).' saldo stok dan '.count($batch).' batch diperbarui'
             .($this->ganda ? '; '.$this->ganda.' baris ganda view (setting min/maks konfigrak_m dobel) dilewati' : '');
         $this->log(true, $msg, $this->ganda > 0);
         $this->info($msg.'.');

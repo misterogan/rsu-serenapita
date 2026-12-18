@@ -131,6 +131,35 @@ class SimrsStokRepositoryTest extends TestCase
         $this->assertSame(2, SyncLog::where('message', 'like', '%baris ganda%')->count());
     }
 
+    public function test_lebih_dari_1000_baris_view_tersimpan_semua(): void
+    {
+        $db = DB::connection('simrs_ro');
+        $db->table('infostokobatalkes_v')->delete();
+        $view = $obat = $batch = [];
+        for ($i = 1; $i <= 1205; $i++) {
+            $id = 1000 + $i;
+            $view[] = ['ruangan_id' => 9, 'ruangan_nama' => 'FARMASI CENTRAL', 'obatalkes_id' => $id, 'obatalkes_kode' => 'K'.$id, 'obatalkes_nama' => 'Obat '.$id,
+                'jenisobatalkes_nama' => 'Obat', 'satuankecil_nama' => 'Tablet', 'qty_stok' => 1, 'qty_dipesan' => 0, 'qty_tersedia' => 1, 'min_stok' => 0, 'max_stok' => 0, 'harganetto_ygdipakai' => null];
+            $obat[] = ['obatalkes_id' => $id, 'obatalkes_nama' => 'Obat '.$id, 'is_highalert' => 0, 'is_narcotic' => 0, 'is_deleted' => 0, 'ven' => null];
+            if ($i <= 1100) {
+                $batch[] = ['ruangan_id' => 9, 'obatalkes_id' => $id, 'nobatch' => 'X'.$id, 'tglkadaluarsa' => '2027-06-01', 'qtystok_in' => 1, 'qtystok_out' => 0,
+                    'tglstok_out' => null, 'is_active' => 1, 'is_deleted' => 0];
+            }
+        }
+        foreach (['infostokobatalkes_v' => $view, 'obatalkes_m' => $obat, 'stokobatalkes_t' => $batch] as $table => $rows) {
+            foreach (array_chunk($rows, 50) as $chunk) {
+                $db->table($table)->insert($chunk);
+            }
+        }
+        $this->bindRepo();
+        $this->artisan('simrs:sync-stok')->assertSuccessful();
+
+        $this->assertSame(1205, SimrsStok::count());
+        $this->assertSame(1205.0, (float) SimrsStok::sum('stok'));
+        $this->assertSame(1102, SimrsStokBatch::count());                               // 1100 + 2 batch bawaan setUp
+        $this->assertStringContainsString('1205 baris view dibaca, 1205 saldo stok dan 1102 batch', SyncLog::latest('id')->value('message'));
+    }
+
     public function test_sync_mengganti_isi_penuh_dan_gagal_mempertahankan_data_lama(): void
     {
         $this->bindRepo();
