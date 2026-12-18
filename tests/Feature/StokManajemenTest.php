@@ -51,7 +51,8 @@ class StokManajemenTest extends TestCase
     public function test_abc_batas_80_dan_95_persen(): void
     {
         $this->assertSame([1 => 'A', 2 => 'A', 3 => 'B', 4 => 'C', 5 => 'C'], StokReport::classify([3 => 15, 1 => 50, 4 => 5, 2 => 30, 5 => 0]));
-        $this->assertSame([1 => 'B', 2 => 'B', 3 => 'C'], StokReport::classify([1 => 81, 2 => 14, 3 => 5]));   // satu obat > 80% → B
+        $this->assertSame([1 => 'A', 2 => 'B'], StokReport::classify([1 => 85, 2 => 15]));                     // satu obat 85% → A
+        $this->assertSame([1 => 'A', 2 => 'A', 3 => 'B', 4 => 'B', 5 => 'C'], StokReport::classify([1 => 50, 2 => 30, 3 => 10, 4 => 6, 5 => 4]));
         $this->assertSame([1 => 'C'], StokReport::classify([1 => 0]));
 
         // Dari data: nilai = pakai × harga per obat
@@ -137,6 +138,11 @@ class StokManajemenTest extends TestCase
         $this->assertSame(1, $this->report()->data()['kpi']['vital_habis']);
         $this->assertSame([], $this->report(['ruangan' => 'gudang'])->vital());
         $this->assertSame('-', StokReport::venKey(null));
+        $this->assertSame('V', StokReport::venKey(' V.i-tal '));
+        $this->assertSame('E', StokReport::venKey('Essensial'));
+        $this->assertSame('N', StokReport::venKey('Non-Esensial.'));
+        $this->assertSame('N', StokReport::venKey('non essensial'));
+        $this->assertSame('-', StokReport::venKey('Essential'));
     }
 
     public function test_kelengkapan_setting_dan_filter(): void

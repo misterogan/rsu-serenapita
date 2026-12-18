@@ -246,7 +246,7 @@ class StokReport
         ];
     }
 
-    /** Kelas ABC dari nilai per obat: urut menurun, kumulatif ≤ 80% = A, ≤ 95% = B, sisanya (dan nilai 0) C. */
+    /** Kelas ABC dari nilai per obat: urut menurun, kumulatif SEBELUM obat ditambahkan < 80% = A, < 95% = B, sisanya (dan nilai 0) C. */
     public static function classify(array $nilai): array
     {
         arsort($nilai);
@@ -254,9 +254,9 @@ class StokReport
         $cum = 0.0;
         $out = [];
         foreach ($nilai as $id => $v) {
-            $cum += $v;
             $p = $total > 0 ? round($cum / $total, 9) : 1;
-            $out[$id] = $v <= 0 ? 'C' : ($p <= 0.80 ? 'A' : ($p <= 0.95 ? 'B' : 'C'));
+            $out[$id] = $v <= 0 ? 'C' : ($p < 0.80 ? 'A' : ($p < 0.95 ? 'B' : 'C'));
+            $cum += $v;
         }
 
         return $out;
@@ -312,16 +312,15 @@ class StokReport
         ];
     }
 
-    /** VEN SIMRS → V/E/N/-. Vital hanya bila teksnya persis "Vital" (setelah trim, tidak peka huruf besar/kecil). */
+    /** VEN SIMRS → V/E/N/-: huruf kecil, buang spasi/tanda hubung/titik, lalu cocokkan ejaan yang dikenal; selain itu "—". */
     public static function venKey(?string $ven): string
     {
-        $v = mb_strtolower(trim((string) $ven));
-        $flat = str_replace([' ', '-'], '', $v);
+        $flat = preg_replace('/[\s.\-]+/u', '', mb_strtolower((string) $ven));
 
-        return match (true) {
-            $v === 'vital' => 'V',
-            in_array($flat, ['esensial', 'essensial', 'essential'], true) => 'E',
-            in_array($flat, ['nonesensial', 'nonessensial', 'nonessential'], true) => 'N',
+        return match ($flat) {
+            'vital' => 'V',
+            'esensial', 'essensial' => 'E',
+            'nonesensial', 'nonessensial' => 'N',
             default => '-',
         };
     }
