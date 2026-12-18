@@ -2,6 +2,7 @@
 
 namespace App\Services\Bpjs;
 
+use Illuminate\Database\Connection;
 use Illuminate\Support\Carbon;
 
 /**
@@ -23,19 +24,19 @@ class SimrsStokRepository extends SimrsBpjsRepository
         $this->prepare($db);
 
         // LEFT JOIN hanya menambah atribut (VEN, high alert, narkotika); tidak boleh mengurangi baris view.
-        $stok = $db->select('SELECT v.ruangan_id, v.ruangan_nama, v.obatalkes_id, v.obatalkes_kode, v.obatalkes_nama, v.jenisobatalkes_nama,
+        $stok = $this->rows($db, 'SELECT v.ruangan_id, v.ruangan_nama, v.obatalkes_id, v.obatalkes_kode, v.obatalkes_nama, v.jenisobatalkes_nama,
                 v.satuankecil_nama, v.qty_stok, v.qty_dipesan, v.qty_tersedia, v.min_stok, v.max_stok, v.harganetto_ygdipakai,
                 l.lookup_name AS ven, o.is_highalert, o.is_narcotic
             FROM infostokobatalkes_v v
             LEFT JOIN obatalkes_m o ON o.obatalkes_id = v.obatalkes_id
             LEFT JOIN lookup_m l ON CAST(l.lookup_id AS TEXT) = o.ven');
 
-        $pakai = $db->select('SELECT s.ruangan_id, s.obatalkes_id, SUM(COALESCE(s.qtystok_out, 0)) AS pakai
+        $pakai = $this->rows($db, 'SELECT s.ruangan_id, s.obatalkes_id, SUM(COALESCE(s.qtystok_out, 0)) AS pakai
             FROM stokobatalkes_t s
             WHERE s.tglstok_out >= ?
             GROUP BY s.ruangan_id, s.obatalkes_id', [$pakaiSejak->toDateTimeString()]);
 
-        $batch = $db->select('SELECT x.ruangan_id, x.obatalkes_id, o.obatalkes_nama, x.nobatch, x.tglkadaluarsa, x.sisa
+        $batch = $this->rows($db, 'SELECT x.ruangan_id, x.obatalkes_id, o.obatalkes_nama, x.nobatch, x.tglkadaluarsa, x.sisa
             FROM (
                 SELECT s.ruangan_id, s.obatalkes_id, s.nobatch, s.tglkadaluarsa, '.self::SALDO.' AS sisa
                 FROM stokobatalkes_t s
@@ -46,6 +47,17 @@ class SimrsStokRepository extends SimrsBpjsRepository
             JOIN obatalkes_m o ON o.obatalkes_id = x.obatalkes_id
             WHERE COALESCE(o.is_deleted, false) = false');
 
-        return ['stok' => array_map(fn ($r) => (array) $r, $stok), 'pakai' => array_map(fn ($r) => (array) $r, $pakai), 'batch' => array_map(fn ($r) => (array) $r, $batch)];
+        return ['stok' => $stok, 'pakai' => $pakai, 'batch' => $batch];
+    }
+
+    /** Baca SEMUA baris lewat cursor (tanpa LIMIT/chunk), agar hasil tidak terpotong berapa pun jumlah barisnya. */
+    protected function rows(Connection $db, string $sql, array $bindings = []): array
+    {
+        $out = [];
+        foreach ($db->cursor($sql, $bindings) as $r) {
+            $out[] = (array) $r;
+        }
+
+        return $out;
     }
 }
