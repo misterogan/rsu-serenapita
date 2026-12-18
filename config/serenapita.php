@@ -26,7 +26,7 @@ return [
 
     // Tab Stok Obat. Status dihitung saat simrs:sync-stok, jadi perubahan ambang berlaku setelah sync berikutnya.
     'stok' => [
-        'kritis_hari' => 7,       // sisa hari di bawah ini = Kritis; juga syarat stok Gudang untuk "bisa mutasi"
+        'kritis_hari' => 7,       // sisa hari di bawah ini = Kritis; juga syarat stok tersedia Gudang untuk "bisa mutasi"
         'waspada_hari' => 14,     // sisa hari di bawah ini = Waspada
         'pemakaian_hari' => 30,   // jendela rata-rata pemakaian
         'saran_hari' => 30,       // saran jumlah menutup kebutuhan sekian hari

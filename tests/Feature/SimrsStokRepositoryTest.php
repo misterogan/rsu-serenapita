@@ -25,20 +25,25 @@ class SimrsStokRepositoryTest extends TestCase
         DB::purge('simrs_ro');
         $db = DB::connection('simrs_ro');
         foreach ([
+            'infostokobatalkes_v' => 'ruangan_id, ruangan_nama, obatalkes_id, obatalkes_kode, obatalkes_nama, jenisobatalkes_nama, satuankecil_nama,
+                qty_stok, qty_dipesan, qty_tersedia, min_stok, max_stok, harganetto_ygdipakai',
             'stokobatalkes_t' => 'ruangan_id, obatalkes_id, nobatch, tglkadaluarsa, qtystok_in, qtystok_out, tglstok_out, is_active, is_deleted',
-            'obatalkes_m' => 'obatalkes_id, obatalkes_kode, obatalkes_nama, minimalstok, is_highalert, is_narcotic, is_deleted, jenisobatalkes_id, satuankecil_id',
-            'ruangan_m' => 'ruangan_id, ruangan_nama',
-            'jenisobatalkes_m' => 'jenisobatalkes_id, jenisobatalkes_nama',
-            'satuanunit_m' => 'satuanunit_id, satuanunit_nama',
+            'obatalkes_m' => 'obatalkes_id, obatalkes_nama, is_highalert, is_narcotic, is_deleted, ven',
+            'lookup_m' => 'lookup_id, lookup_name',
         ] as $name => $cols) {
             $db->statement("CREATE TABLE $name ($cols)");
         }
-        $db->table('ruangan_m')->insert([['ruangan_id' => 9, 'ruangan_nama' => 'FARMASI CENTRAL'], ['ruangan_id' => 25, 'ruangan_nama' => 'GUDANG FARMASI']]);
-        $db->table('jenisobatalkes_m')->insert(['jenisobatalkes_id' => 1, 'jenisobatalkes_nama' => 'Obat']);
-        $db->table('satuanunit_m')->insert(['satuanunit_id' => 1, 'satuanunit_nama' => 'Tablet']);
-        $obat = fn ($id, $nama, $del = 0) => ['obatalkes_id' => $id, 'obatalkes_kode' => 'K'.$id, 'obatalkes_nama' => $nama, 'minimalstok' => 0, 'is_highalert' => 0,
-            'is_narcotic' => 0, 'is_deleted' => $del, 'jenisobatalkes_id' => 1, 'satuankecil_id' => 1];
-        $db->table('obatalkes_m')->insert([$obat(1, 'Parasetamol'), $obat(2, 'Obat dihapus', 1), $obat(3, 'Kosong lama'), $obat(4, 'Habis dipakai')]);
+        $db->table('lookup_m')->insert([['lookup_id' => 12, 'lookup_name' => 'Esensial'], ['lookup_id' => 13, 'lookup_name' => 'Vital']]);
+        $obat = fn ($id, $nama, $del = 0, $ven = null) => ['obatalkes_id' => $id, 'obatalkes_nama' => $nama, 'is_highalert' => (int) ($id === 1),
+            'is_narcotic' => 0, 'is_deleted' => $del, 'ven' => $ven];
+        $db->table('obatalkes_m')->insert([$obat(1, 'Parasetamol', 0, '12'), $obat(2, 'Obat dihapus', 1), $obat(3, 'Kosong lama'), $obat(4, 'Habis dipakai'),
+            $obat(5, 'Kosong diam'), $obat(6, 'Di bawah minimal')]);
+        // Angka stok view SENGAJA berbeda dari saldo stokobatalkes_t: yang dipakai harus angka view.
+        $this->viewRow(9, 1, 'Parasetamol', 40, 5, 35, 0, 100, 500);
+        $this->viewRow(25, 1, 'Parasetamol', 200, 0, 200, 0, 0, 500);
+        $this->viewRow(9, 4, 'Habis dipakai', 0, 0, 0);
+        $this->viewRow(9, 5, 'Kosong diam', 0, 0, 0);
+        $this->viewRow(9, 6, 'Di bawah minimal', 20, 0, 20, 30);
         $this->stok(9, 1, 100, 0, null, 'A1', '2027-06-01', false);       // batch induk: is_active = false setelah dipakai
         $this->stok(9, 1, 0, 60, '2026-12-10 08:00:00', 'A1', '2027-06-01');
         $this->stok(9, 1, 0, 10, '2026-10-01 08:00:00', 'A1', '2027-06-01', true, true); // di luar 30 hari, tetap mengurangi saldo
@@ -54,6 +59,13 @@ class SimrsStokRepositoryTest extends TestCase
     {
         Carbon::setTestNow();
         parent::tearDown();
+    }
+
+    protected function viewRow(int $ruangan, int $obat, string $nama, $stok, $dipesan, $tersedia, $min = 0, $max = 0, $harga = null): void
+    {
+        DB::connection('simrs_ro')->table('infostokobatalkes_v')->insert(['ruangan_id' => $ruangan, 'ruangan_nama' => [9 => 'FARMASI CENTRAL', 25 => 'GUDANG FARMASI'][$ruangan],
+            'obatalkes_id' => $obat, 'obatalkes_kode' => 'K'.$obat, 'obatalkes_nama' => $nama, 'jenisobatalkes_nama' => 'Obat', 'satuankecil_nama' => 'Tablet',
+            'qty_stok' => $stok, 'qty_dipesan' => $dipesan, 'qty_tersedia' => $tersedia, 'min_stok' => $min, 'max_stok' => $max, 'harganetto_ygdipakai' => $harga]);
     }
 
     protected function stok(int $ruangan, int $obat, $in, $out, ?string $tglOut, ?string $batch, ?string $exp, bool $active = true, bool $deleted = false): void
@@ -77,27 +89,46 @@ class SimrsStokRepositoryTest extends TestCase
         });
     }
 
-    public function test_saldo_tanpa_filter_is_active_dan_is_deleted(): void
+    public function test_angka_stok_dari_view_dan_pemakaian_dari_stokobatalkes(): void
     {
         $this->bindRepo();
         $this->artisan('simrs:sync-stok')->assertSuccessful();
 
         $s = SimrsStok::where(['ruangan_id' => 9, 'obatalkes_id' => 1])->firstOrFail();
-        $this->assertSame(40.0, $s->stok);              // 110 − 70; bila disaring is_active menjadi minus
-        $this->assertSame(60.0, $s->pakai_30hari);
+        $this->assertSame([40.0, 5.0, 35.0, null, 100.0, 500.0], [$s->stok, $s->dipesan, $s->tersedia, $s->min_stok, $s->maks_stok, $s->harga]);
+        $this->assertSame(60.0, $s->pakai_30hari);                                     // 10 di luar 30 hari tidak dihitung
         $this->assertSame(2.0, $s->per_hari);
-        $this->assertSame(20.0, $s->sisa_hari);
+        $this->assertSame(17.5, $s->sisa_hari);                                        // dari tersedia, bukan stok total
         $this->assertSame('aman', $s->status);
-        $this->assertSame(['FARMASI CENTRAL', 'K1', 'Obat', 'Tablet'], [$s->ruangan_nama, $s->kode, $s->jenis, $s->satuan]);
-        $this->assertNull($s->minimalstok);
-        $this->assertSame(0, SimrsStok::where('stok', '<', 0)->count());
+        $this->assertSame(['FARMASI CENTRAL', 'K1', 'Obat', 'Tablet', 'Esensial', true], [$s->ruangan_nama, $s->kode, $s->jenis, $s->satuan, $s->ven, $s->is_highalert]);
 
         $gudang = SimrsStok::where('ruangan_id', 25)->firstOrFail();
         $this->assertSame('diam', $gudang->status);
         $this->assertNull($gudang->sisa_hari);
         $this->assertSame('habis', SimrsStok::where('obatalkes_id', 4)->value('status'));
-        $this->assertSame(0, SimrsStok::whereIn('obatalkes_id', [2, 3])->count());      // dihapus di master; kosong tanpa pemakaian
+        $this->assertSame('diam', SimrsStok::where('obatalkes_id', 5)->value('status'));        // baris view tetap ikut
+        $this->assertSame('minimal', SimrsStok::where('obatalkes_id', 6)->value('status'));
+        $this->assertSame(0, SimrsStok::whereIn('obatalkes_id', [2, 3])->count());              // tidak ada di view
+        $this->assertSame(260.0, (float) SimrsStok::sum('stok'));                                // sama dengan total view
         $this->assertEqualsCanonicalizing([['A1', 30.0], ['A2', 5.0]], SimrsStokBatch::get()->map(fn ($b) => [$b->nobatch, $b->sisa])->all());
+    }
+
+    public function test_baris_ganda_view_tidak_dijumlahkan(): void
+    {
+        $this->bindRepo();
+        // konfigrak_m dobel: qty sama di kedua baris, min/maks berbeda
+        $this->viewRow(9, 1, 'Parasetamol', 40, 5, 35, 10, 80, 500);
+        $this->viewRow(9, 1, 'Parasetamol', 40, 5, 35, 0, 0, 500);
+        $this->artisan('simrs:sync-stok')->assertSuccessful();
+
+        $s = SimrsStok::where(['ruangan_id' => 9, 'obatalkes_id' => 1])->firstOrFail();
+        $this->assertSame([40.0, 5.0, 35.0, 10.0, 100.0], [$s->stok, $s->dipesan, $s->tersedia, $s->min_stok, $s->maks_stok]);
+        $this->assertSame(5, SimrsStok::count());
+        $this->assertSame(260.0, (float) SimrsStok::sum('stok'));
+        $this->assertStringContainsString('2 baris ganda view', SyncLog::latest('id')->value('message'));
+
+        $this->artisan('simrs:sync-stok')->assertSuccessful();                          // tetap dicatat walau sync sebelumnya < 1 jam
+        $this->assertSame(2, SyncLog::where('message', 'like', '%baris ganda%')->count());
     }
 
     public function test_sync_mengganti_isi_penuh_dan_gagal_mempertahankan_data_lama(): void
@@ -106,16 +137,16 @@ class SimrsStokRepositoryTest extends TestCase
         $this->artisan('simrs:sync-stok')->assertSuccessful();
         $this->artisan('simrs:sync-stok')->assertSuccessful();
         $n = SimrsStok::count();
-        $this->assertSame(3, $n);
+        $this->assertSame(5, $n);
         $this->assertSame(1, SyncLog::where('message', 'like', 'Stok SIMRS: %')->count());
 
-        DB::connection('simrs_ro')->table('stokobatalkes_t')->delete();                // 0 baris = gagal
+        DB::connection('simrs_ro')->table('infostokobatalkes_v')->delete();            // 0 baris = gagal
         $this->artisan('simrs:sync-stok')->assertFailed();
         $this->assertSame($n, SimrsStok::count());
         $this->assertSame(2, SimrsStokBatch::count());
         $this->assertFalse(SyncLog::latest('id')->first()->ok);
 
-        DB::connection('simrs_ro')->statement('DROP TABLE stokobatalkes_t');
+        DB::connection('simrs_ro')->statement('DROP TABLE infostokobatalkes_v');
         $this->artisan('simrs:sync-stok')->assertFailed();
         $this->assertSame($n, SimrsStok::count());
     }

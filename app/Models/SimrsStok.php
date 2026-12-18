@@ -15,7 +15,8 @@ class SimrsStok extends Model
 
     protected function casts(): array
     {
-        return ['stok' => 'float', 'pakai_30hari' => 'float', 'per_hari' => 'float', 'sisa_hari' => 'float', 'minimalstok' => 'float',
+        return ['stok' => 'float', 'pakai_30hari' => 'float', 'per_hari' => 'float', 'sisa_hari' => 'float', 'dipesan' => 'float', 'tersedia' => 'float',
+            'min_stok' => 'float', 'maks_stok' => 'float', 'harga' => 'float',
             'is_highalert' => 'bool', 'is_narcotic' => 'bool', 'synced_at' => 'datetime'];
     }
 }

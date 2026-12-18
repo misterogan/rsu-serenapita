@@ -31,9 +31,10 @@ class PelayananDashboardController extends Controller
             'kelas_ranap_nama' => 'Kelas', 'hak_kelas' => 'Hak kelas', 'tgl_pulang' => 'Tanggal pulang']],
         'belumbayar' => ['Belum ada pembayaran kasir', ['pendaftaran_id' => 'ID pendaftaran', 'instalasi' => 'Instalasi', 'ruangan' => 'Ruangan',
             'carabayar' => 'Cara bayar', 'tanggal' => 'Tanggal daftar/pulang', 'status' => 'Status', 'total' => 'Tagihan berjalan']],
-        'stok' => ['Stok obat dan alkes', ['ruangan_nama' => 'Ruangan', 'kode' => 'Kode', 'nama' => 'Nama', 'jenis' => 'Jenis', 'stok' => 'Stok', 'satuan' => 'Satuan',
+        'stok' => ['Stok obat dan alkes', ['ruangan_nama' => 'Ruangan', 'kode' => 'Kode', 'nama' => 'Nama', 'jenis' => 'Jenis', 'ven' => 'VEN', 'stok' => 'Stok Total', 'dipesan' => 'Stok Dipesan',
+            'tersedia' => 'Stok Tersedia', 'min_stok' => 'Min', 'maks_stok' => 'Maks', 'satuan' => 'Satuan', 'harga' => 'Harga netto', 'nilai' => 'Nilai stok',
             'pakai_30hari' => 'Pemakaian 30 hari', 'per_hari' => 'Pemakaian per hari', 'sisa_hari' => 'Sisa hari', 'status_label' => 'Status',
-            'stok_gudang' => 'Stok Gudang Farmasi', 'tindakan' => 'Tindak lanjut', 'saran' => 'Saran jumlah (kasar)', 'minimalstok' => 'Stok minimal']],
+            'stok_gudang' => 'Stok tersedia Gudang Farmasi', 'tindakan' => 'Tindak lanjut', 'saran' => 'Saran jumlah (kasar)']],
         'kedaluwarsa' => ['Batch kedaluwarsa dan mendekati (perkiraan, cek di kartu stok)', ['kode' => 'Kode', 'nama' => 'Nama', 'ruangan_nama' => 'Ruangan',
             'nobatch' => 'No. batch', 'tglkadaluarsa' => 'Tanggal kedaluwarsa', 'sisa' => 'Sisa', 'satuan' => 'Satuan', 'kelompok' => 'Kelompok']],
     ];

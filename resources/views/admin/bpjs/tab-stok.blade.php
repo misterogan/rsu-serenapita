@@ -26,12 +26,13 @@
       <input class="pl-ctl" type="search" id="st-cari" name="cari" value="{{ $f['cari'] }}" maxlength="100" placeholder="Ketik lalu Enter" autocomplete="off"></div>
     <label class="st-check"><input type="checkbox" name="alert" value="1" @checked($f['alert'])> High alert saja</label>
   </div>
-  <div class="pl-info"><span>Status dihitung dari rata-rata pemakaian {{ $cfg['pemakaian_hari'] }} hari terakhir.</span>
+  <div class="pl-info"><span>Stok Total, Dipesan, Tersedia, Min, dan Maks sama dengan layar Informasi Stok SIMRS. Status dihitung dari stok tersedia dan rata-rata pemakaian {{ $cfg['pemakaian_hari'] }} hari terakhir.</span>
     <span class="badge pl-fresh {{ $stale ? 'warn' : 'ok' }}">{{ $fresh }}{{ $lastError ? ' · sinkron terakhir gagal' : '' }}</span></div>
 </form>
 
 <div class="mg-kpis">
-  @include('admin.bpjs._kpi', ['label' => 'Habis', 'value' => F::n($kpi['habis']), 'icon' => 'alert', 'note' => 'stok 0, masih dipakai'])
+  @include('admin.bpjs._kpi', ['label' => 'Habis', 'value' => F::n($kpi['habis']), 'icon' => 'alert', 'note' => 'tersedia 0, masih dipakai'])
+  @include('admin.bpjs._kpi', ['label' => 'Di bawah minimal', 'value' => F::n($kpi['minimal']), 'icon' => 'alert', 'note' => 'tersedia < stok minimal SIMRS'])
   @include('admin.bpjs._kpi', ['label' => 'Kritis', 'value' => F::n($kpi['kritis']), 'icon' => 'alert', 'note' => 'cukup < '.$cfg['kritis_hari'].' hari'])
   @include('admin.bpjs._kpi', ['label' => 'Waspada', 'value' => F::n($kpi['waspada']), 'icon' => 'clock', 'note' => 'cukup '.$cfg['kritis_hari'].'–'.$cfg['waspada_hari'].' hari'])
   @include('admin.bpjs._kpi', ['label' => 'Batch sudah kedaluwarsa', 'value' => F::n($kpi['lewat']), 'icon' => 'alert', 'note' => 'masih ada sisa stok'])
@@ -46,9 +47,10 @@
 <div class="card mg-card">
   <div class="mg-h"><h2>Stok obat dan alkes ({{ F::n($total) }})</h2>
     <a class="btn sm" href="{{ route('admin.bpjs.pelayanan.export', ['stok'] + $sq) }}">Unduh CSV</a></div>
-  @if($total > count($rows))<p class="mg-note">Menampilkan {{ count($rows) }} dengan sisa hari terkecil; unduh CSV untuk semua.</p>@endif
+  @if($total > count($rows))<p class="mg-note">Menampilkan {{ count($rows) }} teratas menurut status dan sisa hari; unduh CSV untuk semua.</p>@endif
   <div class="st-tbl"><table class="mg-tbl"><thead><tr>
-    <th>Kode</th><th>Nama</th><th>Jenis</th><th class="r">Stok</th><th class="r">Pemakaian/hari</th><th>Sisa hari</th><th class="r">Stok Gudang</th><th class="r">Saran kasar</th>
+    <th>Kode</th><th>Nama</th><th>Jenis</th><th>VEN</th><th class="r">Stok Total</th><th class="r">Dipesan</th><th class="r">Tersedia</th><th class="r">Min</th><th class="r">Maks</th>
+    <th class="r">Pemakaian/hari</th><th>Sisa hari</th><th class="r">Tersedia Gudang</th><th class="r">Saran kasar</th><th class="r">Nilai stok</th>
   </tr></thead><tbody>
   @forelse($rows as $s)
     <tr>
@@ -56,18 +58,33 @@
       <td><b>{{ $s['nama'] }}</b>@if($semua)<span class="st-sub">{{ $s['ruangan_nama'] }}</span>@endif
         @if($s['is_highalert'] || $s['is_narcotic'])<span class="st-sub">{{ implode(' · ', array_filter([$s['is_highalert'] ? 'High alert' : null, $s['is_narcotic'] ? 'Narkotika' : null])) }}</span>@endif</td>
       <td>{{ $s['jenis'] ?? '—' }}</td>
-      <td class="r">{{ $qty($s['stok']) }} {{ $s['satuan'] }}@if($s['minimalstok'])<span class="st-sub">minimal {{ $qty($s['minimalstok']) }}</span>@endif</td>
+      <td>{{ $s['ven'] ?? '—' }}</td>
+      <td class="r">{{ $qty($s['stok']) }} {{ $s['satuan'] }}</td>
+      <td class="r">{{ $s['dipesan'] ? $qty($s['dipesan']) : '—' }}</td>
+      <td class="r"><b>{{ $qty($s['tersedia']) }}</b></td>
+      <td class="r">{{ $s['min_stok'] ? $qty($s['min_stok']) : '—' }}</td>
+      <td class="r">{{ $s['maks_stok'] ? $qty($s['maks_stok']) : '—' }}</td>
       <td class="r">{{ $s['per_hari'] > 0 ? F::n($s['per_hari'], $s['per_hari'] < 1 ? 2 : 1) : '—' }}</td>
       <td><span class="badge st-b st-{{ $s['status'] }}">{{ $s['status_label'] }}@if($s['sisa_hari'] !== null && $s['status'] !== SS::HABIS) · {{ F::n(floor($s['sisa_hari'] * 10) / 10, 1) }} hari @endif</span>
         @if($s['tindakan'])<span class="st-tag {{ $s['tindakan'] === SS::MUTASI ? 'mut' : 'ada' }}">{{ $s['tindakan'] }}</span>@endif</td>
       <td class="r">{{ $qty($s['stok_gudang']) }}</td>
       <td class="r">{{ $s['saran'] > 0 ? F::n($s['saran']) : '—' }}</td>
+      <td class="r">{{ $s['nilai'] !== null ? F::n($s['nilai']) : '—' }}</td>
     </tr>
   @empty
-    <tr><td colspan="8" class="mg-empty">Tidak ada data untuk filter ini.</td></tr>
+    <tr><td colspan="14" class="mg-empty">Tidak ada data untuk filter ini.</td></tr>
   @endforelse
-  </tbody></table></div>
-  <p class="mg-note pl-src">Saran kasar = pemakaian per hari × {{ $cfg['saran_hari'] }} − stok Farmasi Central dan Gudang. "Bisa mutasi" bila stok Gudang cukup untuk {{ $cfg['kritis_hari'] }} hari pemakaian Farmasi Central.</p>
+  </tbody>
+  @if($total)
+  <tfoot><tr>
+    <th colspan="4">Total ({{ F::n($total) }} item)</th>
+    <th class="r">Total Stok {{ $qty($totals['stok']) }}</th><th class="r">{{ $qty($totals['dipesan']) }}</th><th class="r">Total Tersedia {{ $qty($totals['tersedia']) }}</th>
+    <th colspan="6"></th><th class="r">{{ F::n($totals['nilai']) }}</th>
+  </tr></tfoot>
+  @endif
+  </table></div>
+  <p class="mg-note pl-src">Total dihitung dari semua baris sesuai filter (termasuk yang tidak ditampilkan), dijumlahkan apa adanya seperti layar SIMRS. Nilai stok = Stok Total × harga netto yang dipakai SIMRS.
+    Saran kasar = maks(pemakaian per hari × {{ $cfg['saran_hari'] }}, stok minimal) − stok tersedia Farmasi Central dan Gudang. "Bisa mutasi" bila stok tersedia Gudang cukup untuk {{ $cfg['kritis_hari'] }} hari pemakaian Farmasi Central (dan kekurangan dari stok minimal).</p>
 </div>
 
 <div class="card mg-card">
