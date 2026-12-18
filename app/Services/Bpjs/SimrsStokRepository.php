@@ -24,12 +24,15 @@ class SimrsStokRepository extends SimrsBpjsRepository
         $this->prepare($db);
 
         // LEFT JOIN hanya menambah atribut (VEN, high alert, narkotika); tidak boleh mengurangi baris view.
+        // PERHATIAN: CAST ke TEXT WAJIB di KEDUA sisi. obatalkes_m.ven bertipe INTEGER di PostgreSQL SIMRS;
+        // cast satu sisi gagal "operator does not exist: text = integer". Test SQLite TIDAK menangkap ini
+        // (SQLite longgar soal tipe), jadi jangan hapus cast mana pun.
         $stok = $this->rows($db, 'SELECT v.ruangan_id, v.ruangan_nama, v.obatalkes_id, v.obatalkes_kode, v.obatalkes_nama, v.jenisobatalkes_nama,
                 v.satuankecil_nama, v.qty_stok, v.qty_dipesan, v.qty_tersedia, v.min_stok, v.max_stok, v.harganetto_ygdipakai,
                 l.lookup_name AS ven, o.is_highalert, o.is_narcotic
             FROM infostokobatalkes_v v
             LEFT JOIN obatalkes_m o ON o.obatalkes_id = v.obatalkes_id
-            LEFT JOIN lookup_m l ON CAST(l.lookup_id AS TEXT) = o.ven');
+            LEFT JOIN lookup_m l ON CAST(l.lookup_id AS TEXT) = CAST(o.ven AS TEXT)');
 
         $pakai = $this->rows($db, 'SELECT s.ruangan_id, s.obatalkes_id, SUM(COALESCE(s.qtystok_out, 0)) AS pakai
             FROM stokobatalkes_t s
